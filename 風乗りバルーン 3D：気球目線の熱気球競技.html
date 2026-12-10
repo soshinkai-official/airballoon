@@ -1,0 +1,2627 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>風乗りバルーン 3D — 気球目線の熱気球競技</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- フォント（丸みのある親しみやすい日本語＋見やすい数字） -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800;900&family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'M PLUS Rounded 1c', 'Inter', sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .font-num {
+      font-family: 'Inter', 'M PLUS Rounded 1c', sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 3Dビューポート専用キャンバス（ミニマップには絶対適用しない） */
+    #threeCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: grab;
+    }
+    #threeCanvas:active {
+      cursor: grabbing;
+    }
+
+    /* ミニレーダーマップ枠 */
+    #miniMapBox {
+      width: 128px;
+      height: 104px;
+    }
+    @media (min-width: 640px) {
+      #miniMapBox {
+        width: 168px;
+        height: 132px;
+      }
+    }
+    #miniMapCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* ゲームボタンの立体感・押下感 */
+    .game-btn {
+      position: relative;
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+      touch-action: none;
+    }
+    .game-btn:active,
+    .game-btn.active {
+      transform: translateY(3px) scale(0.98);
+    }
+
+    .btn-burner {
+      background: linear-gradient(180deg, #fb923c 0%, #ea580c 55%, #c2410c 100%);
+      box-shadow: 0 5px 0 #7c2d12, 0 10px 22px rgba(234, 88, 12, 0.42);
+      border: 2px solid #fed7aa;
+    }
+    .btn-burner:active,
+    .btn-burner.active {
+      box-shadow: 0 2px 0 #7c2d12, 0 4px 16px rgba(251, 146, 60, 0.75);
+      filter: brightness(1.12);
+    }
+
+    .btn-vent {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 60%, #0369a1 100%);
+      box-shadow: 0 5px 0 #0c4a6e, 0 10px 20px rgba(2, 132, 199, 0.35);
+      border: 2px solid #bae6fd;
+    }
+    .btn-vent:active,
+    .btn-vent.active {
+      box-shadow: 0 2px 0 #0c4a6e, 0 4px 14px rgba(56, 189, 248, 0.7);
+      filter: brightness(1.12);
+    }
+
+    .btn-drop {
+      background: linear-gradient(180deg, #f43f5e 0%, #e11d48 58%, #be123c 100%);
+      box-shadow: 0 5px 0 #881337, 0 10px 22px rgba(225, 29, 72, 0.45);
+      border: 2px solid #fecdd3;
+    }
+    .btn-drop:active {
+      box-shadow: 0 2px 0 #881337, 0 4px 14px rgba(244, 63, 94, 0.75);
+    }
+    .btn-drop:disabled {
+      opacity: 0.45;
+      filter: grayscale(0.5);
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* 視点・速度チップ */
+    .cam-chip {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      transition: all 0.15s ease;
+      cursor: pointer;
+    }
+    .cam-chip.active {
+      background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+      border-color: #fef08a;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.45);
+    }
+
+    .speed-chip {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      transition: all 0.15s ease;
+      cursor: pointer;
+    }
+    .speed-chip.active {
+      background: linear-gradient(135deg, #10b981 0%, #0284c7 100%);
+      border-color: #a7f3d0;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.45);
+    }
+
+    /* 高度・風プロファイルカード */
+    .wind-layer-card {
+      transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .wind-layer-card.current-layer {
+      transform: scale(1.03);
+      border-color: #fde047;
+      background: rgba(254, 240, 138, 0.18);
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.32);
+    }
+
+    /* バーナー炎アニメーション */
+    @keyframes flamePulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.22); }
+    }
+    .flame-active {
+      animation: flamePulse 0.22s infinite ease-in-out;
+      display: inline-block;
+    }
+
+    /* モーダルフェードイン */
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.94) translateY(8px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal-pop {
+      animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden bg-slate-950">
+
+  <!-- ===================================================================== -->
+  <!-- 1. トップヘッダー（ステージ情報・スコア・タイマー・便利ボタン） -->
+  <!-- ===================================================================== -->
+  <header class="shrink-0 bg-gradient-to-r from-sky-900 via-indigo-900 to-sky-900 border-b border-white/15 px-2.5 py-1.5 sm:px-4 sm:py-2 flex items-center justify-between gap-2 z-20 shadow-lg">
+    <!-- 左：ステージ名 -->
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-gradient-to-br from-amber-300 via-orange-400 to-rose-500 flex items-center justify-center shadow-md shrink-0 text-lg sm:text-xl">
+        🎈
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <span id="stageBadge" class="inline-block text-[10px] sm:text-xs font-extrabold bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full leading-none">
+            競技 1/3
+          </span>
+          <h1 id="stageTitle" class="text-xs sm:text-base font-black text-white truncate">
+            ターゲットを狙え！
+          </h1>
+        </div>
+        <p id="stageSubtitle" class="hidden md:block text-[11px] text-sky-200 truncate">
+          高さごとの風を乗り換えて、赤い×印にマーカーを落とそう
+        </p>
+      </div>
+    </div>
+
+    <!-- 中央：スコア＆残り時間 -->
+    <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+      <div class="bg-slate-950/45 border border-white/15 rounded-xl px-2.5 py-1 sm:px-3.5 text-center">
+        <div class="text-[9px] sm:text-[10px] text-amber-200/85 leading-none">合計スコア</div>
+        <div id="totalScoreDisplay" class="font-num text-sm sm:text-lg font-extrabold text-amber-300 leading-tight">0</div>
+      </div>
+      <div class="bg-slate-950/45 border border-white/15 rounded-xl px-2.5 py-1 sm:px-3.5 text-center">
+        <div class="text-[9px] sm:text-[10px] text-sky-200/80 leading-none">のこり</div>
+        <div id="timerDisplay" class="font-num text-sm sm:text-lg font-extrabold text-sky-200 leading-tight">20:00</div>
+      </div>
+    </div>
+
+    <!-- 右：ガイド切替・音切替・遊び方 -->
+    <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      <button id="assistToggleBtn" class="rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 px-2 py-1.5 sm:px-2.5 text-[10px] sm:text-xs font-extrabold transition" title="3Dの進路ガイド・落下予想の表示切替">
+        🧭 ガイドON
+      </button>
+      <button id="soundToggleBtn" class="rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-white/15 text-slate-100 px-2 py-1.5 text-xs sm:text-sm font-bold transition" title="効果音のON/OFF">
+        🔊
+      </button>
+      <button id="helpBtn" class="rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-white/15 text-slate-100 px-2 py-1.5 sm:px-2.5 text-[10px] sm:text-xs font-extrabold transition" title="ルールと操作方法">
+        ❓ 遊び方
+      </button>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 2. メインエリア（左：3D気球ビューポート ／ 右：高さごとの風パネル） -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 flex min-h-0 overflow-hidden relative">
+
+    <!-- 左メイン：3D気球世界 -->
+    <div id="threeContainer" class="relative flex-1 min-w-0 h-full overflow-hidden bg-sky-400">
+      <!-- ここにThree.jsの #threeCanvas が挿入される -->
+
+      <!-- 左上HUD：高度・昇降・距離・熱量・燃料 -->
+      <div class="absolute top-2.5 left-2.5 z-10 pointer-events-none flex flex-col gap-1.5 max-w-[162px] sm:max-w-[210px]">
+        <div class="bg-slate-900/72 backdrop-blur-md border border-white/20 rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 shadow-xl">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="text-[10px] sm:text-xs font-bold text-sky-200">たかさ</span>
+            <div class="font-num text-lg sm:text-2xl font-black text-white leading-none">
+              <span id="hudAlt">120</span><span class="text-[10px] sm:text-xs text-sky-200 ml-0.5">m</span>
+            </div>
+          </div>
+
+          <div class="mt-1 flex items-center justify-between text-[10px] sm:text-xs">
+            <span class="text-slate-300">うごき</span>
+            <span id="hudVSpeed" class="font-num font-bold text-emerald-300">+0.0 m/s</span>
+          </div>
+
+          <div class="mt-1 flex items-center justify-between text-[10px] sm:text-xs">
+            <span class="text-slate-300">ゴールまで</span>
+            <span id="hudDist" class="font-num font-extrabold text-amber-300">-- m</span>
+          </div>
+
+          <!-- 球皮のあたたかさゲージ -->
+          <div class="mt-2">
+            <div class="flex items-center justify-between text-[9px] sm:text-[10px] text-slate-300 mb-0.5">
+              <span>🔥 あたたかさ</span>
+              <span id="hudFuel" class="font-num text-amber-200 font-bold">100%</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden border border-white/10">
+              <div id="hudHeatBar" class="h-full w-1/2 rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-rose-500 transition-all duration-100"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右上HUD：視点切替 ＋ スピード切替（×1〜×8） ＋ ヒント -->
+      <div class="absolute top-2.5 right-2.5 flex flex-col items-end gap-1.5 z-10 max-w-[230px] sm:max-w-[300px]">
+        <!-- カメラ視点切替ボタン -->
+        <div class="flex items-center gap-1 bg-slate-900/60 backdrop-blur-md p-1 rounded-2xl border border-white/20 shadow-lg">
+          <button id="camChaseBtn" class="cam-chip active rounded-xl px-2 sm:px-2.5 py-1 text-[10px] sm:text-xs font-extrabold text-white">
+            🎈 うしろから
+          </button>
+          <button id="camBasketBtn" class="cam-chip rounded-xl px-2 sm:px-2.5 py-1 text-[10px] sm:text-xs font-extrabold text-slate-200">
+            👀 カゴ目線
+          </button>
+          <button id="camDownBtn" class="cam-chip rounded-xl px-2 sm:px-2.5 py-1 text-[10px] sm:text-xs font-extrabold text-slate-200">
+            🎯 ま下
+          </button>
+        </div>
+
+        <!-- スピード切替（×1リアル〜×8倍速） -->
+        <div class="flex items-center gap-1 bg-slate-900/60 backdrop-blur-md p-1 rounded-2xl border border-white/20 shadow-lg">
+          <span class="text-[9px] sm:text-[10px] font-bold text-sky-200 pl-1.5 pr-0.5 hidden sm:inline">はやさ</span>
+          <button id="speed1Btn" data-speed="1" class="speed-chip active font-num rounded-xl px-2 py-1 text-[10px] sm:text-xs font-extrabold text-white" title="リアルな実時間スピード [キー: 1]">
+            ×1
+          </button>
+          <button id="speed2Btn" data-speed="2" class="speed-chip font-num rounded-xl px-2 py-1 text-[10px] sm:text-xs font-extrabold text-slate-200" title="2倍速 [キー: 2]">
+            ×2
+          </button>
+          <button id="speed4Btn" data-speed="4" class="speed-chip font-num rounded-xl px-2 py-1 text-[10px] sm:text-xs font-extrabold text-slate-200" title="4倍速 [キー: 3]">
+            ×4
+          </button>
+          <button id="speed8Btn" data-speed="8" class="speed-chip font-num rounded-xl px-2 py-1 text-[10px] sm:text-xs font-extrabold text-slate-200" title="8倍速 [キー: 4 / 8]">
+            ×8
+          </button>
+        </div>
+
+        <!-- やさしい状況ヒント -->
+        <div id="hintBanner" class="pointer-events-none bg-slate-900/72 backdrop-blur-md border border-amber-300/40 rounded-2xl px-2.5 py-1.5 text-[10px] sm:text-xs font-bold text-amber-100 shadow-lg text-right leading-snug">
+          ドラッグでぐるっと見渡せるよ！右の風を見て高さを変えよう
+        </div>
+      </div>
+
+      <!-- 左下HUD：ミニレーダーマップ ＋ ゴール向き合わせボタン -->
+      <div class="absolute bottom-2.5 left-2.5 z-10 flex flex-col gap-1.5">
+        <div id="miniMapBox" class="relative rounded-2xl overflow-hidden border-2 border-white/30 bg-slate-900/80 shadow-2xl backdrop-blur-sm">
+          <canvas id="miniMapCanvas"></canvas>
+          <div class="absolute top-1 left-1.5 text-[9px] font-extrabold text-white/90 bg-slate-950/60 px-1.5 py-0.5 rounded-full pointer-events-none">
+            マップ (上が北)
+          </div>
+          <div class="absolute bottom-1 right-1.5 text-[9px] font-bold text-rose-200 bg-slate-950/60 px-1.5 py-0.5 rounded-full pointer-events-none">
+            × ゴール
+          </div>
+        </div>
+        <button id="resetCamBtn" class="self-start rounded-xl bg-slate-900/75 hover:bg-slate-800 border border-white/25 text-[10px] sm:text-xs font-extrabold text-sky-200 px-2.5 py-1 shadow-lg backdrop-blur-md transition">
+          🧭 ゴールの方を向く
+        </button>
+      </div>
+
+      <!-- 中央上部トースト通知 -->
+      <div id="toastArea" class="absolute top-16 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-1.5 w-full px-4"></div>
+    </div>
+
+    <!-- 右サイドパネル：高さごとの風プロファイル ＋ 高度ゲージ -->
+    <aside class="shrink-0 w-[132px] sm:w-[205px] bg-slate-900/95 border-l border-white/15 p-2 sm:p-3 flex flex-col gap-2 z-10 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-white/10 pb-1.5">
+        <div>
+          <div class="text-[11px] sm:text-sm font-black text-sky-300 leading-tight">🍃 高さごとの風</div>
+          <div class="text-[9px] sm:text-[10px] text-slate-400">画面の向きに連動（↑が奥）</div>
+        </div>
+      </div>
+
+      <!-- 風カード（4層）＋ 縦型高度ゲージ -->
+      <div class="flex-1 flex gap-1.5 sm:gap-2 min-h-0">
+        <!-- 縦型高度ゲージ -->
+        <div class="relative w-5 sm:w-7 rounded-full bg-slate-800 border border-slate-600/80 overflow-hidden shrink-0 my-1">
+          <!-- 4層の背景カラー帯 -->
+          <div class="absolute inset-x-0 top-0 h-1/4 bg-purple-500/25 border-b border-white/10"></div>
+          <div class="absolute inset-x-0 top-1/4 h-1/4 bg-indigo-500/25 border-b border-white/10"></div>
+          <div class="absolute inset-x-0 top-2/4 h-1/4 bg-sky-500/25 border-b border-white/10"></div>
+          <div class="absolute inset-x-0 top-3/4 h-1/4 bg-emerald-500/25"></div>
+
+          <!-- うさぎ気球の高度マーカー（競技3のみ表示） -->
+          <div id="hareAltPointer" class="hidden absolute left-1/2 -translate-x-1/2 translate-y-1/2 transition-all duration-100 z-10" style="bottom: 35%;">
+            <div class="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-pink-200 border-2 border-pink-500 flex items-center justify-center text-[9px] sm:text-[11px] shadow-md">
+              🐰
+            </div>
+          </div>
+
+          <!-- 自分の気球の高度マーカー -->
+          <div id="playerAltPointer" class="absolute left-1/2 -translate-x-1/2 translate-y-1/2 transition-all duration-75 z-20" style="bottom: 30%;">
+            <div class="w-4 h-4 sm:w-6 sm:h-6 rounded-full bg-amber-300 border-2 border-white flex items-center justify-center text-[10px] sm:text-xs shadow-lg">
+              🎈
+            </div>
+          </div>
+        </div>
+
+        <!-- 4層の風カードコンテナ -->
+        <div id="windLayersList" class="flex-1 flex flex-col gap-1.5 min-h-0">
+          <!-- JSで自動生成 -->
+        </div>
+      </div>
+
+      <!-- 下部のミニ説明 -->
+      <div class="hidden sm:block text-[10px] text-slate-400 bg-slate-800/70 border border-white/10 rounded-xl p-2 leading-relaxed">
+        <span class="text-amber-300 font-bold">コツ：</span>
+        高い場所から落とすと下の風で少し流されるよ。ゴール手前で低くおりて狙おう！
+      </div>
+    </aside>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- 3. 下部コントロールバー（キャンバス外に大きく配置・スマホ＆PC対応） -->
+  <!-- ===================================================================== -->
+  <footer class="shrink-0 bg-slate-900 border-t border-white/15 px-3 py-2 sm:px-6 sm:py-3 z-20 shadow-2xl">
+    <div class="max-w-3xl mx-auto flex items-center justify-center gap-2.5 sm:gap-4">
+      <!-- さがる（排気）ボタン -->
+      <button id="ventBtn" class="game-btn btn-vent flex-1 rounded-2xl py-2.5 sm:py-3 px-3 flex items-center justify-center gap-2 text-white font-black">
+        <span class="text-xl sm:text-2xl">💨</span>
+        <div class="text-left leading-tight">
+          <div class="text-xs sm:text-base">さがる</div>
+          <div class="hidden sm:block text-[10px] text-sky-100/90 font-bold">長押し / ↓・S</div>
+        </div>
+      </button>
+
+      <!-- マーカー投下ボタン -->
+      <button id="dropBtn" class="game-btn btn-drop flex-[1.2] rounded-2xl py-2.5 sm:py-3 px-3 flex items-center justify-center gap-2 text-white font-black">
+        <span class="text-xl sm:text-2xl">🎯</span>
+        <div class="text-left leading-tight">
+          <div id="dropBtnLabel" class="text-xs sm:text-base">マーカー投下！</div>
+          <div class="hidden sm:block text-[10px] text-rose-100/90 font-bold">ここだ！ / Enter</div>
+        </div>
+      </button>
+
+      <!-- バーナー（上昇）ボタン -->
+      <button id="burnerBtn" class="game-btn btn-burner flex-1 rounded-2xl py-2.5 sm:py-3 px-3 flex items-center justify-center gap-2 text-white font-black">
+        <span id="burnerIcon" class="text-xl sm:text-2xl">🔥</span>
+        <div class="text-left leading-tight">
+          <div class="text-xs sm:text-base">バーナー</div>
+          <div class="hidden sm:block text-[10px] text-amber-100/90 font-bold">長押し / Space・↑</div>
+        </div>
+      </button>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- 4. モーダル：スタート＆遊び方ガイド -->
+  <!-- ===================================================================== -->
+  <div id="introModal" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+    <div class="modal-pop w-full max-w-xl bg-gradient-to-b from-slate-900 via-slate-900 to-sky-950 border-2 border-sky-400/40 rounded-3xl p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="text-center">
+        <div class="inline-flex items-center gap-2 bg-amber-400/20 border border-amber-300/50 text-amber-200 text-xs font-extrabold px-3 py-1 rounded-full mb-2">
+          🎈 初心者歓迎・本格3D熱気球競技
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-black text-white tracking-tight">
+          風乗りバルーン <span class="text-amber-300">3D</span>
+        </h2>
+        <p class="mt-1.5 text-xs sm:text-sm text-sky-100/90 leading-relaxed">
+          熱気球にはハンドルがありません。<br class="sm:hidden" />
+          <strong>「高さごとの風」</strong>を乗り換えて、赤い×印のド真ん中を目指そう！
+        </p>
+      </div>
+
+      <!-- 3ステップのわかりやすい説明 -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4">
+        <div class="bg-slate-800/85 border border-white/10 rounded-2xl p-3">
+          <div class="text-base sm:text-lg font-extrabold mb-1 text-amber-300">🔥 1. 高さをかえる</div>
+          <p class="text-[11px] sm:text-xs text-slate-200 leading-relaxed">
+            <strong>バーナー</strong>でゆっくり上昇、<strong>さがる</strong>で下降。右上の<strong>×1〜×8</strong>でいつでも速度変更できるよ！
+          </p>
+        </div>
+        <div class="bg-slate-800/85 border border-white/10 rounded-2xl p-3">
+          <div class="text-base sm:text-lg font-extrabold mb-1 text-sky-300">🍃 2. 風をのりつぐ</div>
+          <p class="text-[11px] sm:text-xs text-slate-200 leading-relaxed">
+            右のパネルに<strong>高さごとの風向き</strong>が出るよ。画面ドラッグで周囲を見渡しながら進路を作ろう。
+          </p>
+        </div>
+        <div class="bg-slate-800/85 border border-white/10 rounded-2xl p-3">
+          <div class="text-base sm:text-lg font-extrabold mb-1 text-rose-300">🎯 3. 的へ落とす</div>
+          <p class="text-[11px] sm:text-xs text-slate-200 leading-relaxed">
+            ゴールに近づいたら低くおりて<strong>「ま下」</strong>視点に切替！×印の真上で<strong>マーカー投下</strong>！
+          </p>
+        </div>
+      </div>
+
+      <!-- リアル速度の説明メモ -->
+      <div class="mt-3 bg-sky-900/45 border border-sky-400/30 rounded-2xl px-3.5 py-2.5 text-[11px] sm:text-xs text-sky-100 leading-relaxed">
+        ⏱ <strong>×1 は本物の熱気球と同じリアル速度</strong>（約10〜13分でゴール到達）です。サクサク遊びたいときは右上の <strong>×4・×8</strong> に加速し、ゴール直前だけ <strong>×1</strong> に戻してじっくり狙うのがおすすめ！
+      </div>
+
+      <!-- スタートボタン群 -->
+      <div class="mt-5 flex flex-col sm:flex-row gap-2.5">
+        <button id="startCampaignBtn" class="flex-1 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:brightness-110 text-white font-black text-sm sm:text-base py-3.5 px-5 shadow-lg shadow-orange-500/30 transition cursor-pointer">
+          🏆 3つの競技にチャレンジ！
+        </button>
+        <button id="startFreeBtn" class="sm:w-44 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-sky-400/40 text-sky-200 font-extrabold text-xs sm:text-sm py-3.5 px-4 transition cursor-pointer">
+          🌤 フリー練習で飛ぶ
+        </button>
+      </div>
+
+      <div id="resumeRow" class="hidden mt-2.5 text-center">
+        <button id="resumeGameBtn" class="text-xs sm:text-sm font-bold text-slate-300 hover:text-white underline cursor-pointer">
+          いまのフライトに戻る
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 5. モーダル：競技結果＆熱気球まめ知識 -->
+  <!-- ===================================================================== -->
+  <div id="resultModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+    <div class="modal-pop w-full max-w-lg bg-gradient-to-b from-slate-900 to-indigo-950 border-2 border-amber-300/50 rounded-3xl p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="text-center">
+        <div id="resultRankBadge" class="inline-block px-3.5 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs sm:text-sm mb-2">
+          ✨ ナイスフライト！
+        </div>
+        <h3 id="resultHeading" class="text-xl sm:text-2xl font-black text-white">
+          競技 1 クリア！
+        </h3>
+      </div>
+
+      <!-- 距離とスコア -->
+      <div class="mt-4 grid grid-cols-2 gap-3">
+        <div class="bg-slate-800/85 border border-white/10 rounded-2xl p-3 text-center">
+          <div class="text-[11px] text-slate-300">×印からの距離</div>
+          <div id="resultDist" class="font-num text-2xl sm:text-3xl font-black text-sky-300 mt-0.5">12.4 m</div>
+        </div>
+        <div class="bg-slate-800/85 border border-white/10 rounded-2xl p-3 text-center">
+          <div class="text-[11px] text-slate-300">獲得ポイント</div>
+          <div id="resultScore" class="font-num text-2xl sm:text-3xl font-black text-amber-300 mt-0.5">860 <span class="text-sm text-amber-200/80">/ 1000</span></div>
+        </div>
+      </div>
+
+      <!-- 全競技クリア時の総合サマリー -->
+      <div id="finalSummaryBox" class="hidden mt-3 bg-amber-400/15 border border-amber-300/50 rounded-2xl p-3.5 text-center">
+        <div class="text-xs font-extrabold text-amber-200">🏆 全3競技 合計スコア</div>
+        <div id="finalTotalScore" class="font-num text-3xl font-black text-amber-300 mt-0.5">2,450 pt</div>
+        <div id="finalTitleRank" class="text-xs sm:text-sm font-bold text-white mt-1">称号：そよ風パイロット</div>
+      </div>
+
+      <!-- 熱気球競技のまめ知識 -->
+      <div class="mt-4 bg-sky-950/70 border border-sky-400/30 rounded-2xl p-3.5">
+        <div class="text-xs font-extrabold text-sky-300 mb-1">💡 ほんものの熱気球競技まめ知識</div>
+        <p id="resultTrivia" class="text-xs sm:text-sm text-slate-200 leading-relaxed"></p>
+      </div>
+
+      <!-- アクションボタン -->
+      <div class="mt-5 flex flex-col sm:flex-row gap-2.5">
+        <button id="nextStageBtn" class="flex-1 rounded-2xl bg-gradient-to-r from-emerald-400 to-sky-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base py-3 px-4 shadow-lg transition cursor-pointer">
+          次の競技へ進む →
+        </button>
+        <button id="retryStageBtn" class="sm:w-36 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-white/20 text-white font-extrabold text-xs sm:text-sm py-3 px-4 transition cursor-pointer">
+          🔄 もう一度
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- エラー表示用フォールバック（万が一WebGL等が利用できない場合） -->
+  <div id="errorModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4">
+    <div class="max-w-md bg-slate-900 border border-rose-400/50 rounded-2xl p-5 text-center">
+      <div class="text-3xl mb-2">⚠️</div>
+      <h3 class="text-lg font-black text-rose-300">3D画面の初期化エラー</h3>
+      <p id="errorModalMsg" class="mt-2 text-xs sm:text-sm text-slate-200 leading-relaxed"></p>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 6. ゲームロジック・3Dレンダリング・物理シミュレーション・効果音 -->
+  <!-- ===================================================================== -->
+  <script>
+    'use strict';
+
+    // --------------------------------------------------------------------------
+    // 1. Web Audio API による効果音エンジン（外部音源不要・ブラウザ標準）
+    // --------------------------------------------------------------------------
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.burnerGain = null;
+        this.ventGain = null;
+        this.initialized = false;
+      }
+
+      init() {
+        if (!this.enabled) return;
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            this.ctx = new AudioCtx();
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+          if (this.initialized) return;
+
+          // ホワイトノイズバッファ生成（バーナーの「ゴーッ」・排気の「シューッ」用）
+          const bufferSize = this.ctx.sampleRate * 2;
+          const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const output = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            output[i] = Math.random() * 2 - 1;
+          }
+
+          // バーナー音（低域ブースト）
+          const burnerSrc = this.ctx.createBufferSource();
+          burnerSrc.buffer = noiseBuffer;
+          burnerSrc.loop = true;
+          const burnerFilter = this.ctx.createBiquadFilter();
+          burnerFilter.type = 'lowpass';
+          burnerFilter.frequency.value = 340;
+          this.burnerGain = this.ctx.createGain();
+          this.burnerGain.gain.value = 0;
+          burnerSrc.connect(burnerFilter);
+          burnerFilter.connect(this.burnerGain);
+          this.burnerGain.connect(this.ctx.destination);
+          burnerSrc.start();
+
+          // 排気音（高域の風抜け音）
+          const ventSrc = this.ctx.createBufferSource();
+          ventSrc.buffer = noiseBuffer;
+          ventSrc.loop = true;
+          const ventFilter = this.ctx.createBiquadFilter();
+          ventFilter.type = 'bandpass';
+          ventFilter.frequency.value = 1400;
+          ventFilter.Q.value = 1.6;
+          this.ventGain = this.ctx.createGain();
+          this.ventGain.gain.value = 0;
+          ventSrc.connect(ventFilter);
+          ventFilter.connect(this.ventGain);
+          this.ventGain.connect(this.ctx.destination);
+          ventSrc.start();
+
+          this.initialized = true;
+        } catch (err) {
+          // AudioContext非対応環境では無音で続行
+        }
+      }
+
+      setEnabled(on) {
+        this.enabled = on;
+        if (!on) {
+          this.setBurner(false);
+          this.setVent(false);
+        }
+      }
+
+      setBurner(active) {
+        if (!this.burnerGain || !this.ctx) return;
+        const target = (this.enabled && active) ? 0.16 : 0;
+        this.burnerGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
+      }
+
+      setVent(active) {
+        if (!this.ventGain || !this.ctx) return;
+        const target = (this.enabled && active) ? 0.08 : 0;
+        this.ventGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.05);
+      }
+
+      playTone(freqStart, freqEnd, duration, type = 'sine', volume = 0.14, delay = 0) {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          const now = this.ctx.currentTime + delay;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freqStart, now);
+          if (freqEnd !== freqStart) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+          }
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(volume, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.03);
+        } catch (err) {
+          // 無視
+        }
+      }
+
+      playDrop() {
+        this.playTone(620, 260, 0.28, 'triangle', 0.16);
+      }
+
+      playLand(score) {
+        if (score >= 850) {
+          // 高得点ファンファーレ
+          this.playTone(523.25, 523.25, 0.16, 'triangle', 0.16, 0);
+          this.playTone(659.25, 659.25, 0.16, 'triangle', 0.16, 0.12);
+          this.playTone(783.99, 783.99, 0.18, 'triangle', 0.18, 0.24);
+          this.playTone(1046.5, 1046.5, 0.42, 'sine', 0.18, 0.36);
+        } else if (score >= 450) {
+          this.playTone(440, 440, 0.16, 'triangle', 0.14, 0);
+          this.playTone(587.33, 587.33, 0.32, 'sine', 0.15, 0.14);
+        } else {
+          this.playTone(330, 220, 0.32, 'sine', 0.12, 0);
+        }
+      }
+
+      playHareLanded() {
+        this.playTone(587.33, 587.33, 0.14, 'sine', 0.14, 0);
+        this.playTone(880, 880, 0.26, 'sine', 0.15, 0.13);
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 2. 競技定数・ステージ設定
+    // --------------------------------------------------------------------------
+    // 水平ワールド座標: Xは東西(-900〜+900m), Zは南北(-650〜+650m)
+    // リアルな風速(約1.0〜3.0m/s)で10〜13分かけてターゲットに到達する本格スケール
+    const WORLD_HALF_X = 900;
+    const WORLD_HALF_Z = 650;
+    const MAX_ALT = 400; // 最高高度（m）
+    const ALT_VISUAL_SCALE = 0.62; // 3D空間での高さスケール
+    const MAX_PHYSICS_STEP = 0.05; // サブステップ最大刻み（×8でも軌道誤差ゼロ）
+
+    const LAYER_META = [
+      { id: 0, name: '地上付近', minAlt: 0,   maxAlt: 100, centerAlt: 50,  color: '#22c55e', badge: '0-100m' },
+      { id: 1, name: 'ひくい空', minAlt: 100, maxAlt: 200, centerAlt: 150, color: '#38bdf8', badge: '100-200m' },
+      { id: 2, name: 'まんなか', minAlt: 200, maxAlt: 300, centerAlt: 250, color: '#6366f1', badge: '200-300m' },
+      { id: 3, name: 'たかい空', minAlt: 300, maxAlt: 400, centerAlt: 350, color: '#a855f7', badge: '300-400m' }
+    ];
+
+    const STAGES = [
+      {
+        index: 0,
+        badge: '競技 1/3',
+        title: 'ターゲットを狙え！',
+        subtitle: '高さごとの風を乗り換えて、赤い×印にマーカーを落とそう',
+        mode: 'single',
+        timeLimit: 1200, // 20分（×1リアル基準）
+        trivia: '実際の大会でも定番の競技「ジャッジ・ディクレアード・ゴール」です。パイロットは高度を変えながら風を乗り継ぎ、地上に広げられた×印の中心を目指します！'
+      },
+      {
+        index: 1,
+        badge: '競技 2/3',
+        title: '選べる2つのゴール',
+        subtitle: '2つの×印のうち、風を読んで狙いやすい方へ1つ落とそう！',
+        mode: 'choice',
+        timeLimit: 1260, // 21分
+        trivia: '複数のゴールから1つを選ぶ競技は「ヘジテーション・ワルツ（ためらいのワルツ）」と呼ばれます。飛行中に狙いを切り替える判断力が勝負の分かれ目です！'
+      },
+      {
+        index: 2,
+        badge: '競技 3/3',
+        title: 'うさぎ気球を追いかけろ！',
+        subtitle: '先に飛ぶ「うさぎ気球」が着陸して広げる×印を追いかけよう！',
+        mode: 'hare',
+        timeLimit: 1380, // 23分
+        trivia: '先行する気球を追いかける人気競技「ヘア・アンド・ハウンズ（うさぎ追い）」です。うさぎ気球と同じ高さをキープすると、同じ風に乗ってぴったり追いかけられます！'
+      }
+    ];
+
+    // --------------------------------------------------------------------------
+    // 3. ゲーム状態・入力状態・3Dオブジェクト参照
+    // --------------------------------------------------------------------------
+    const sound = new SoundEngine();
+
+    const state = {
+      hasStarted: false,
+      paused: true,
+      mode: 'campaign', // 'campaign' | 'free'
+      currentStageIdx: 0,
+      activeStageDef: STAGES[0],
+      stageScores: [null, null, null],
+      totalScore: 0,
+      assistEnabled: true,
+
+      timeScale: 1,     // 時間倍率（1 / 2 / 4 / 8）
+      timeLeft: 1200,
+      elapsed: 0,
+
+      windLayers: [],   // [{ angle, speed }] x4
+      balloon: null,
+      hare: null,
+      targets: [],      // [{ x, z, label, active }]
+      marker: null,
+
+      resultPending: false,
+      resultDelay: 0,
+
+      // カメラ状態
+      camMode: 'chase', // 'chase' | 'basket' | 'down'
+      camYaw: 0,
+      camPitch: 0.28,
+      camDist: 86
+    };
+
+    const input = {
+      burnerBtn: false,
+      ventBtn: false,
+      keyUp: false,
+      keyDown: false,
+      dragging: false,
+      lastPtrX: 0,
+      lastPtrY: 0
+    };
+
+    const gfx = {
+      ready: false,
+      scene: null,
+      camera: null,
+      renderer: null,
+      playerMesh: null,
+      playerFlame: null,
+      playerFlameLight: null,
+      hareMesh: null,
+      targetMeshes: [],
+      markerMesh: null,
+      guideGroup: null,
+      guideArrowLine: null,
+      guideArrowHead: null,
+      dropRingMesh: null,
+      rippleMesh: null,
+      rippleActive: false,
+      rippleScale: 1,
+      rippleOpacity: 0,
+      clouds: [],
+      bgBalloons: [],
+      windStreaks: []
+    };
+
+    // --------------------------------------------------------------------------
+    // 4. DOM要素取得
+    // --------------------------------------------------------------------------
+    const threeContainer = document.getElementById('threeContainer');
+    const miniMapBox = document.getElementById('miniMapBox');
+    const miniMapCanvas = document.getElementById('miniMapCanvas');
+    const miniCtx = miniMapCanvas.getContext('2d');
+
+    const elStageBadge = document.getElementById('stageBadge');
+    const elStageTitle = document.getElementById('stageTitle');
+    const elStageSub = document.getElementById('stageSubtitle');
+    const elTotalScore = document.getElementById('totalScoreDisplay');
+    const elTimer = document.getElementById('timerDisplay');
+
+    const elHudAlt = document.getElementById('hudAlt');
+    const elHudVSpeed = document.getElementById('hudVSpeed');
+    const elHudDist = document.getElementById('hudDist');
+    const elHudHeatBar = document.getElementById('hudHeatBar');
+    const elHudFuel = document.getElementById('hudFuel');
+    const elHintBanner = document.getElementById('hintBanner');
+
+    const elWindLayersList = document.getElementById('windLayersList');
+    const elPlayerAltPointer = document.getElementById('playerAltPointer');
+    const elHareAltPointer = document.getElementById('hareAltPointer');
+    const elToastArea = document.getElementById('toastArea');
+
+    const btnBurner = document.getElementById('burnerBtn');
+    const btnBurnerIcon = document.getElementById('burnerIcon');
+    const btnVent = document.getElementById('ventBtn');
+    const btnDrop = document.getElementById('dropBtn');
+    const elDropLabel = document.getElementById('dropBtnLabel');
+
+    const btnCamChase = document.getElementById('camChaseBtn');
+    const btnCamBasket = document.getElementById('camBasketBtn');
+    const btnCamDown = document.getElementById('camDownBtn');
+    const btnResetCam = document.getElementById('resetCamBtn');
+    const speedBtns = [
+      document.getElementById('speed1Btn'),
+      document.getElementById('speed2Btn'),
+      document.getElementById('speed4Btn'),
+      document.getElementById('speed8Btn')
+    ];
+
+    const btnAssist = document.getElementById('assistToggleBtn');
+    const btnSound = document.getElementById('soundToggleBtn');
+    const btnHelp = document.getElementById('helpBtn');
+
+    const introModal = document.getElementById('introModal');
+    const btnStartCampaign = document.getElementById('startCampaignBtn');
+    const btnStartFree = document.getElementById('startFreeBtn');
+    const resumeRow = document.getElementById('resumeRow');
+    const btnResumeGame = document.getElementById('resumeGameBtn');
+
+    const resultModal = document.getElementById('resultModal');
+    const elResultRankBadge = document.getElementById('resultRankBadge');
+    const elResultHeading = document.getElementById('resultHeading');
+    const elResultDist = document.getElementById('resultDist');
+    const elResultScore = document.getElementById('resultScore');
+    const elFinalSummaryBox = document.getElementById('finalSummaryBox');
+    const elFinalTotalScore = document.getElementById('finalTotalScore');
+    const elFinalTitleRank = document.getElementById('finalTitleRank');
+    const elResultTrivia = document.getElementById('resultTrivia');
+    const btnNextStage = document.getElementById('nextStageBtn');
+    const btnRetryStage = document.getElementById('retryStageBtn');
+
+    // --------------------------------------------------------------------------
+    // 5. プロシージャル3Dテクスチャ＆オリジナルモデル生成
+    // --------------------------------------------------------------------------
+
+    /**
+     * パッチワークの草原・畑・蛇行する川・小道のオリジナルテクスチャを生成
+     */
+    function createMeadowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 1024;
+      const ctx = c.getContext('2d');
+
+      // ベースの明るい草原グリーン
+      ctx.fillStyle = '#5ea84f';
+      ctx.fillRect(0, 0, 1024, 1024);
+
+      // パッチワークの畑（爽やかな緑・若草・黄金色）
+      const fieldColors = ['#69b355', '#529b45', '#79be5e', '#88c462', '#4c903f', '#a6c766'];
+      for (let i = 0; i < 65; i++) {
+        ctx.fillStyle = fieldColors[i % fieldColors.length];
+        const x = ((i * 197) % 920);
+        const y = ((i * 311) % 920);
+        const w = 85 + ((i * 43) % 130);
+        const h = 70 + ((i * 61) % 120);
+        ctx.fillRect(x, y, w, h);
+
+        // うっすら畑の畝ライン
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 2;
+        for (let lx = x + 10; lx < x + w; lx += 14) {
+          ctx.beginPath();
+          ctx.moveTo(lx, y);
+          ctx.lineTo(lx, y + h);
+          ctx.stroke();
+        }
+      }
+
+      // ゆったり蛇行する水色の川
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 34;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 320);
+      ctx.bezierCurveTo(280, 180, 520, 620, 760, 460);
+      ctx.bezierCurveTo(890, 380, 960, 500, 1024, 440);
+      ctx.stroke();
+
+      // 川のきらめきハイライト
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(0, 316);
+      ctx.bezierCurveTo(280, 176, 520, 616, 760, 456);
+      ctx.bezierCurveTo(890, 376, 960, 496, 1024, 436);
+      ctx.stroke();
+
+      // 田園の細い道
+      ctx.strokeStyle = 'rgba(236, 224, 198, 0.65)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(160, 0);
+      ctx.lineTo(240, 1024);
+      ctx.moveTo(0, 760);
+      ctx.lineTo(1024, 700);
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    /**
+     * 気球のカラフルなオリジナル模様テクスチャを生成
+     */
+    function createBalloonEnvelopeTexture(palette) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+
+      const stripes = 12;
+      const sw = c.width / stripes;
+      for (let i = 0; i < stripes; i++) {
+        ctx.fillStyle = palette[i % palette.length];
+        ctx.fillRect(i * sw, 0, sw + 1, c.height);
+      }
+
+      // 中央に白い帯とダイヤ柄アクセント（オリジナルデザイン）
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.fillRect(0, 106, c.width, 32);
+
+      for (let i = 0; i < stripes; i++) {
+        ctx.fillStyle = palette[(i + 1) % palette.length];
+        const cx = (i + 0.5) * sw;
+        ctx.beginPath();
+        ctx.moveTo(cx, 110);
+        ctx.lineTo(cx + 12, 122);
+        ctx.lineTo(cx, 134);
+        ctx.lineTo(cx - 12, 122);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 縫製パネルの薄い縦線
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.16)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= stripes; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * sw, 0);
+        ctx.lineTo(i * sw, c.height);
+        ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    /**
+     * オリジナルの3D熱気球モデルを生成（プレイヤー用・うさぎ気球用・遠景用）
+     */
+    function createBalloon3D(isHare = false, customPalette = null) {
+      const group = new THREE.Group();
+
+      const palette = customPalette || (isHare
+        ? ['#ffffff', '#f9a8d4', '#fbcfe8', '#5eead4']
+        : ['#ffffff', '#38bdf8', '#fbbf24', '#fb7185']);
+
+      // 1. 球皮（しずく型に滑らかに成形したLatheGeometry）
+      const profile = [
+        new THREE.Vector2(1.9, 6.2),
+        new THREE.Vector2(3.1, 8.8),
+        new THREE.Vector2(5.6, 12.6),
+        new THREE.Vector2(8.0, 16.5),
+        new THREE.Vector2(9.2, 20.5),
+        new THREE.Vector2(8.9, 24.4),
+        new THREE.Vector2(7.1, 27.6),
+        new THREE.Vector2(4.0, 29.6),
+        new THREE.Vector2(0.0, 30.3)
+      ];
+      const envGeo = new THREE.LatheGeometry(profile, 24);
+      const envTex = createBalloonEnvelopeTexture(palette);
+      const envMat = new THREE.MeshLambertMaterial({
+        map: envTex,
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0
+      });
+      const envelope = new THREE.Mesh(envGeo, envMat);
+      group.add(envelope);
+
+      // 2. 籐かごバスケット（地面が y = 0 になる基準）
+      const basketGeo = new THREE.BoxGeometry(2.5, 2.2, 2.5);
+      const basketMat = new THREE.MeshLambertMaterial({ color: 0xb4773e });
+      const basket = new THREE.Mesh(basketGeo, basketMat);
+      basket.position.y = 1.2;
+      group.add(basket);
+
+      // バスケットの縁
+      const rimGeo = new THREE.BoxGeometry(2.8, 0.35, 2.8);
+      const rimMat = new THREE.MeshLambertMaterial({ color: 0x7c4a21 });
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.position.y = 2.35;
+      group.add(rim);
+
+      // 3. バスケットと球皮をつなぐ4本ロープ
+      const ropeMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+      const ropeGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.3, 4);
+      const corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+      corners.forEach(([cx, cz]) => {
+        const rope = new THREE.Mesh(ropeGeo, ropeMat);
+        rope.position.set(cx * 1.15, 4.4, cz * 1.15);
+        rope.rotation.z = -cx * 0.14;
+        rope.rotation.x = cz * 0.14;
+        group.add(rope);
+      });
+
+      // 4. バーナー炎（点灯時のみ表示）
+      const flameGeo = new THREE.ConeGeometry(1.15, 3.8, 10);
+      const flameMat = new THREE.MeshBasicMaterial({
+        color: 0xffb703,
+        transparent: true,
+        opacity: 0.92
+      });
+      const flame = new THREE.Mesh(flameGeo, flameMat);
+      flame.position.y = 5.4;
+      flame.visible = false;
+      group.add(flame);
+
+      const flameLight = new THREE.PointLight(0xff7b00, 0, 26);
+      flameLight.position.set(0, 7.2, 0);
+      group.add(flameLight);
+
+      // 5. うさぎ気球専用：てっぺんに可愛いウサギ耳を付ける！
+      if (isHare) {
+        const earOuterMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const earInnerMat = new THREE.MeshLambertMaterial({ color: 0xf472b6 });
+        [-2.2, 2.2].forEach((ex, idx) => {
+          const earGroup = new THREE.Group();
+          const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 6.2, 8), earOuterMat);
+          const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, 4.6, 8), earInnerMat);
+          inner.position.z = 0.4;
+          earGroup.add(outer, inner);
+          earGroup.position.set(ex, 32.5, 0);
+          earGroup.rotation.z = idx === 0 ? 0.22 : -0.22;
+          group.add(earGroup);
+        });
+      }
+
+      return { group, envelope, envMat, flame, flameLight };
+    }
+
+    /**
+     * 地上のターゲット（赤い×印＋得点サークル＋遠方から見やすい光の柱）を生成
+     */
+    function createTarget3D(x, z, label) {
+      const group = new THREE.Group();
+      group.position.set(x, 0, z);
+
+      // 外側の同心円リング（50m・20m目安）
+      const ringOuter = new THREE.Mesh(
+        new THREE.RingGeometry(48, 50, 48),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })
+      );
+      ringOuter.rotation.x = -Math.PI / 2;
+      ringOuter.position.y = 0.35;
+      group.add(ringOuter);
+
+      const ringInner = new THREE.Mesh(
+        new THREE.RingGeometry(18.5, 20, 40),
+        new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      );
+      ringInner.rotation.x = -Math.PI / 2;
+      ringInner.position.y = 0.42;
+      group.add(ringInner);
+
+      // 白い土台円（見やすさアップ）
+      const baseDisk = new THREE.Mesh(
+        new THREE.CircleGeometry(13.5, 32),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 })
+      );
+      baseDisk.rotation.x = -Math.PI / 2;
+      baseDisk.position.y = 0.45;
+      group.add(baseDisk);
+
+      // 赤い×印（十字クロスを45度回転）
+      const crossMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
+      const bar1 = new THREE.Mesh(new THREE.BoxGeometry(20, 0.4, 3.2), crossMat);
+      bar1.position.y = 0.65;
+      bar1.rotation.y = Math.PI / 4;
+      const bar2 = new THREE.Mesh(new THREE.BoxGeometry(20, 0.4, 3.2), crossMat);
+      bar2.position.y = 0.65;
+      bar2.rotation.y = -Math.PI / 4;
+      group.add(bar1, bar2);
+
+      // 遠くから見つけるための半透明ビーコン柱（ガイドON時のみ表示）
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.5, 7.5, 240, 16, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xf43f5e,
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      beacon.position.y = 120;
+      beacon.visible = state.assistEnabled;
+      group.add(beacon);
+
+      // 空中に浮かぶ目印ダイヤ
+      const diamond = new THREE.Mesh(
+        new THREE.OctahedronGeometry(5.5, 0),
+        new THREE.MeshLambertMaterial({ color: 0xfb7185, emissive: 0x9f1239, emissiveIntensity: 0.45 })
+      );
+      diamond.position.y = 40;
+      group.add(diamond);
+
+      group.userData = { beacon, diamond, label };
+      return group;
+    }
+
+    /**
+     * 投下マーカー（赤い砂袋＋ひらひら吹き流しテール）を生成
+     */
+    function createMarker3D() {
+      const group = new THREE.Group();
+      const bag = new THREE.Mesh(
+        new THREE.SphereGeometry(1.3, 10, 8),
+        new THREE.MeshLambertMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.3 })
+      );
+      const tail = new THREE.Mesh(
+        new THREE.ConeGeometry(0.9, 9.5, 6),
+        new THREE.MeshBasicMaterial({ color: 0xf43f5e })
+      );
+      tail.position.y = 5.0;
+      group.add(bag, tail);
+      group.visible = false;
+      return group;
+    }
+
+    // --------------------------------------------------------------------------
+    // 6. Three.js シーン初期化
+    // --------------------------------------------------------------------------
+    function initThreeScene() {
+      if (typeof THREE === 'undefined') {
+        throw new Error('Three.js の読み込みに失敗しました。通信環境をご確認ください。');
+      }
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x7cc8f8);
+      scene.fog = new THREE.FogExp2(0x9bd7fb, 0.00031);
+
+      const rect = threeContainer.getBoundingClientRect();
+      const width = Math.max(300, rect.width || window.innerWidth);
+      const height = Math.max(200, rect.height || window.innerHeight);
+
+      const camera = new THREE.PerspectiveCamera(56, width / height, 1, 4600);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(width, height, false);
+      renderer.domElement.id = 'threeCanvas';
+      threeContainer.insertBefore(renderer.domElement, threeContainer.firstChild);
+
+      // 明るい朝の太陽ライティング
+      const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x4d7c3f, 0.94);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+      sunLight.position.set(360, 620, 280);
+      scene.add(sunLight);
+
+      // 広大な草原の地面
+      const groundGeo = new THREE.PlaneGeometry(5200, 5200);
+      const meadowTex = createMeadowTexture();
+      meadowTex.repeat.set(3.2, 3.2);
+      const groundMat = new THREE.MeshLambertMaterial({ map: meadowTex });
+      const ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      scene.add(ground);
+
+      // 競技エリアのうっすら白い境界枠（地上）
+      const borderPts = [
+        new THREE.Vector3(-WORLD_HALF_X, 0.5, -WORLD_HALF_Z),
+        new THREE.Vector3(WORLD_HALF_X, 0.5, -WORLD_HALF_Z),
+        new THREE.Vector3(WORLD_HALF_X, 0.5, WORLD_HALF_Z),
+        new THREE.Vector3(-WORLD_HALF_X, 0.5, WORLD_HALF_Z),
+        new THREE.Vector3(-WORLD_HALF_X, 0.5, -WORLD_HALF_Z)
+      ];
+      const borderLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(borderPts),
+        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.38 })
+      );
+      scene.add(borderLine);
+
+      // 周囲を囲む爽やかな遠景の山並み（ローポリ山脈リング）
+      const mountainMat = new THREE.MeshLambertMaterial({ color: 0x5b8f7b });
+      const peakCount = 30;
+      for (let i = 0; i < peakCount; i++) {
+        const ang = (i / peakCount) * Math.PI * 2;
+        const dist = 1850 + (i % 3) * 180;
+        const radius = 230 + (i % 4) * 65;
+        const mHeight = 135 + ((i * 37) % 155);
+        const mtn = new THREE.Mesh(new THREE.ConeGeometry(radius, mHeight, 6), mountainMat);
+        mtn.position.set(Math.cos(ang) * dist, mHeight * 0.48, Math.sin(ang) * dist);
+        mtn.rotation.y = i * 0.7;
+        scene.add(mtn);
+      }
+
+      // ローポリの木々を草原に点在させる
+      const trunkGeo = new THREE.CylinderGeometry(1.1, 1.5, 5.5, 5);
+      const trunkMat = new THREE.MeshLambertMaterial({ color: 0x7c4a26 });
+      const crownGeo = new THREE.ConeGeometry(5.6, 13, 6);
+      const crownMats = [
+        new THREE.MeshLambertMaterial({ color: 0x2f7d3a }),
+        new THREE.MeshLambertMaterial({ color: 0x3b8c42 }),
+        new THREE.MeshLambertMaterial({ color: 0x266931 })
+      ];
+      for (let i = 0; i < 120; i++) {
+        const tx = (Math.random() - 0.5) * 2400;
+        const tz = (Math.random() - 0.5) * 1900;
+        if (Math.hypot(tx + 580, tz) < 75) continue;
+        const treeGroup = new THREE.Group();
+        const scale = 0.8 + Math.random() * 0.7;
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.y = 2.7;
+        const crown = new THREE.Mesh(crownGeo, crownMats[i % crownMats.length]);
+        crown.position.y = 10.5;
+        treeGroup.add(trunk, crown);
+        treeGroup.position.set(tx, 0, tz);
+        treeGroup.scale.setScalar(scale);
+        scene.add(treeGroup);
+      }
+
+      // 空に浮かぶふわふわの白い雲
+      const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 });
+      const puffGeo = new THREE.SphereGeometry(1, 10, 8);
+      for (let i = 0; i < 28; i++) {
+        const cloud = new THREE.Group();
+        const puffs = 3 + (i % 3);
+        for (let p = 0; p < puffs; p++) {
+          const mesh = new THREE.Mesh(puffGeo, cloudMat);
+          const s = 18 + Math.random() * 16;
+          mesh.scale.set(s * 1.35, s * 0.65, s);
+          mesh.position.set((p - 1) * 18, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 10);
+          cloud.add(mesh);
+        }
+        cloud.position.set(
+          (Math.random() - 0.5) * 2800,
+          265 + Math.random() * 115,
+          (Math.random() - 0.5) * 2200
+        );
+        scene.add(cloud);
+        gfx.clouds.push({ group: cloud, speed: 1.4 + Math.random() * 1.6 });
+      }
+
+      // 遠景の大会雰囲気づくり用・他の参加気球（邪魔にならない遠方に4機）
+      const bgPalettes = [
+        ['#fde047', '#22c55e', '#ffffff', '#10b981'],
+        ['#a855f7', '#38bdf8', '#ffffff', '#6366f1'],
+        ['#fb923c', '#facc15', '#ffffff', '#ef4444'],
+        ['#2dd4bf', '#0ea5e9', '#ffffff', '#34d399']
+      ];
+      bgPalettes.forEach((pal, idx) => {
+        const ang = (idx / bgPalettes.length) * Math.PI * 2 + 0.5;
+        const bModel = createBalloon3D(false, pal);
+        bModel.group.position.set(Math.cos(ang) * 1150, 75 + idx * 32, Math.sin(ang) * 880);
+        scene.add(bModel.group);
+        gfx.bgBalloons.push({ group: bModel.group, baseY: 75 + idx * 32, phase: idx * 1.6 });
+      });
+
+      // プレイヤー気球
+      const pBalloon = createBalloon3D(false);
+      scene.add(pBalloon.group);
+      gfx.playerMesh = pBalloon.group;
+      gfx.playerEnvMat = pBalloon.envMat;
+      gfx.playerFlame = pBalloon.flame;
+      gfx.playerFlameLight = pBalloon.flameLight;
+
+      // うさぎ気球（競技3用・通常は非表示）
+      const hBalloon = createBalloon3D(true);
+      hBalloon.group.visible = false;
+      scene.add(hBalloon.group);
+      gfx.hareMesh = hBalloon.group;
+
+      // 投下マーカー
+      gfx.markerMesh = createMarker3D();
+      scene.add(gfx.markerMesh);
+
+      // 3Dガイド（地上の進路矢印 ＋ 落下予想リング）
+      const guideGroup = new THREE.Group();
+      const arrowLineGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(50, 1, 0)
+      ]);
+      const arrowLineMat = new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 });
+      const guideArrowLine = new THREE.Line(arrowLineGeo, arrowLineMat);
+      guideGroup.add(guideArrowLine);
+
+      const guideArrowHead = new THREE.Mesh(
+        new THREE.ConeGeometry(4.2, 11, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfde047 })
+      );
+      guideArrowHead.rotation.x = Math.PI / 2;
+      guideGroup.add(guideArrowHead);
+
+      const dropRingMesh = new THREE.Mesh(
+        new THREE.RingGeometry(6.5, 9.2, 32),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      );
+      dropRingMesh.rotation.x = -Math.PI / 2;
+      dropRingMesh.position.y = 0.8;
+      guideGroup.add(dropRingMesh);
+
+      scene.add(guideGroup);
+      gfx.guideGroup = guideGroup;
+      gfx.guideArrowLine = guideArrowLine;
+      gfx.guideArrowHead = guideArrowHead;
+      gfx.dropRingMesh = dropRingMesh;
+
+      // 着弾時の波紋リング
+      const rippleMesh = new THREE.Mesh(
+        new THREE.RingGeometry(2.5, 4.5, 36),
+        new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+      );
+      rippleMesh.rotation.x = -Math.PI / 2;
+      rippleMesh.position.y = 0.9;
+      rippleMesh.visible = false;
+      scene.add(rippleMesh);
+      gfx.rippleMesh = rippleMesh;
+
+      // 空中の風の筋（現在高度の風向きを体感できる白い流線）
+      const streakMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 });
+      for (let i = 0; i < 36; i++) {
+        const sGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(10, 0, 0)
+        ]);
+        const line = new THREE.Line(sGeo, streakMat);
+        scene.add(line);
+        gfx.windStreaks.push({
+          line,
+          offset: {
+            dx: (Math.random() - 0.5) * 260,
+            dy: (Math.random() - 0.5) * 85,
+            dz: (Math.random() - 0.5) * 260
+          }
+        });
+      }
+
+      gfx.scene = scene;
+      gfx.camera = camera;
+      gfx.renderer = renderer;
+      gfx.ready = true;
+    }
+
+    /**
+     * キャンバスリサイズ（3Dビューポート＆ミニマップ）
+     */
+    function handleResize() {
+      if (gfx.ready && gfx.renderer && gfx.camera) {
+        const rect = threeContainer.getBoundingClientRect();
+        const w = Math.max(1, Math.floor(rect.width));
+        const h = Math.max(1, Math.floor(rect.height));
+        gfx.camera.aspect = w / h;
+        gfx.camera.updateProjectionMatrix();
+        gfx.renderer.setSize(w, h, false);
+      }
+
+      const mRect = miniMapBox.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const mw = Math.max(64, Math.floor(mRect.width));
+      const mh = Math.max(64, Math.floor(mRect.height));
+      if (miniMapCanvas.width !== Math.floor(mw * dpr) || miniMapCanvas.height !== Math.floor(mh * dpr)) {
+        miniMapCanvas.width = Math.floor(mw * dpr);
+        miniMapCanvas.height = Math.floor(mh * dpr);
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 7. 風計算・落下予測・ユーティリティ
+    // --------------------------------------------------------------------------
+
+    /**
+     * 高度に応じた風ベクトルを4層間で滑らかに補間して取得
+     */
+    function getWindAtAltitude(alt) {
+      if (!state.windLayers.length) return { vx: 0, vz: 0, speed: 0, angle: 0 };
+      const clamped = Math.max(0, Math.min(MAX_ALT, alt));
+      const centers = [50, 150, 250, 350];
+
+      if (clamped <= centers[0]) {
+        const w = state.windLayers[0];
+        return { vx: Math.cos(w.angle) * w.speed, vz: Math.sin(w.angle) * w.speed, speed: w.speed, angle: w.angle };
+      }
+      if (clamped >= centers[3]) {
+        const w = state.windLayers[3];
+        return { vx: Math.cos(w.angle) * w.speed, vz: Math.sin(w.angle) * w.speed, speed: w.speed, angle: w.angle };
+      }
+
+      let lowerIdx = 0;
+      for (let i = 0; i < 3; i++) {
+        if (clamped >= centers[i] && clamped <= centers[i + 1]) {
+          lowerIdx = i;
+          break;
+        }
+      }
+      const t = (clamped - centers[lowerIdx]) / (centers[lowerIdx + 1] - centers[lowerIdx]);
+      const w1 = state.windLayers[lowerIdx];
+      const w2 = state.windLayers[lowerIdx + 1];
+
+      const vx = Math.cos(w1.angle) * w1.speed * (1 - t) + Math.cos(w2.angle) * w2.speed * t;
+      const vz = Math.sin(w1.angle) * w1.speed * (1 - t) + Math.sin(w2.angle) * w2.speed * t;
+      return { vx, vz, speed: Math.hypot(vx, vz), angle: Math.atan2(vz, vx) };
+    }
+
+    function getLayerIndex(alt) {
+      if (alt < 100) return 0;
+      if (alt < 200) return 1;
+      if (alt < 300) return 2;
+      return 3;
+    }
+
+    /**
+     * いまマーカーを落とした場合の着弾予想地点を計算（物理演算と同じ 0.05s 刻みで高精度）
+     */
+    function predictDropPoint(b) {
+      let px = b.x;
+      let pz = b.z;
+      let pAlt = Math.max(4, b.alt);
+      let pvy = -2.0;
+      const step = MAX_PHYSICS_STEP;
+      let guard = 0;
+      while (pAlt > 0 && guard < 1200) {
+        const w = getWindAtAltitude(pAlt);
+        px += w.vx * 0.55 * step;
+        pz += w.vz * 0.55 * step;
+        pvy = Math.max(-11.5, pvy - 9.8 * step);
+        pAlt += pvy * step;
+        guard++;
+      }
+      return { x: px, z: pz };
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.ceil(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${String(r).padStart(2, '0')}`;
+    }
+
+    function getNearestTarget(x, z) {
+      if (!state.targets.length) return null;
+      let best = null;
+      state.targets.forEach((t, idx) => {
+        const dist = Math.hypot(t.x - x, t.z - z);
+        if (!best || dist < best.dist) {
+          best = { target: t, idx, dist };
+        }
+      });
+      return best;
+    }
+
+    /**
+     * 競技ルール風の得点計算（×印の中心で1000点満点）
+     */
+    function calculateScore(dist) {
+      if (dist <= 3) return 1000;
+      if (dist <= 15) return Math.round(1000 - ((dist - 3) / 12) * 140);
+      if (dist <= 50) return Math.round(860 - ((dist - 15) / 35) * 310);
+      if (dist <= 160) return Math.round(550 - ((dist - 50) / 110) * 430);
+      if (dist <= 300) return Math.round(Math.max(20, 120 - ((dist - 160) / 140) * 100));
+      return 0;
+    }
+
+    function showToast(text, tone = 'amber') {
+      const colorMap = {
+        amber: 'bg-amber-400/95 text-slate-950 border-amber-200',
+        emerald: 'bg-emerald-400/95 text-slate-950 border-emerald-200',
+        sky: 'bg-sky-400/95 text-slate-950 border-sky-200',
+        rose: 'bg-rose-500/95 text-white border-rose-200'
+      };
+      const div = document.createElement('div');
+      div.className = `px-3.5 py-1.5 rounded-full border text-xs sm:text-sm font-black shadow-xl transition-all duration-300 ${colorMap[tone] || colorMap.amber}`;
+      div.textContent = text;
+      elToastArea.appendChild(div);
+
+      setTimeout(() => {
+        div.style.opacity = '0';
+        div.style.transform = 'translateY(-10px)';
+        setTimeout(() => div.remove(), 320);
+      }, 2200);
+    }
+
+    // --------------------------------------------------------------------------
+    // 8. ステージ構築・UI切替
+    // --------------------------------------------------------------------------
+
+    function clearWorldTargets() {
+      gfx.targetMeshes.forEach((mesh) => {
+        gfx.scene.remove(mesh);
+      });
+      gfx.targetMeshes = [];
+    }
+
+    function addTargetToWorld(targetObj) {
+      state.targets.push(targetObj);
+      const mesh = createTarget3D(targetObj.x, targetObj.z, targetObj.label);
+      gfx.scene.add(mesh);
+      gfx.targetMeshes.push(mesh);
+    }
+
+    function setupStage(stageIndex, isFree = false) {
+      clearWorldTargets();
+
+      state.hasStarted = true;
+      state.marker = null;
+      state.hare = null;
+      state.resultPending = false;
+      state.resultDelay = 0;
+      gfx.markerMesh.visible = false;
+      gfx.hareMesh.visible = false;
+      gfx.rippleActive = false;
+      gfx.rippleMesh.visible = false;
+
+      const stageDef = isFree
+        ? {
+            badge: 'フリー練習',
+            title: '気ままな風乗りチャレンジ',
+            subtitle: '毎回ちがう風向き！高さを変えて赤い×印を目指そう',
+            mode: Math.random() > 0.4 ? 'single' : 'choice',
+            timeLimit: 1260,
+            trivia: '地上と上空で風向きが大きく変わる現象を「ウィンドシア」と呼びます。この風の階段を使いこなすのが熱気球の面白さです！'
+          }
+        : STAGES[stageIndex];
+
+      state.activeStageDef = stageDef;
+      state.timeLeft = stageDef.timeLimit;
+      state.elapsed = 0;
+
+      elStageBadge.textContent = stageDef.badge;
+      elStageTitle.textContent = stageDef.title;
+      elStageSub.textContent = stageDef.subtitle;
+      elTotalScore.textContent = state.totalScore.toLocaleString();
+      elTimer.textContent = formatTime(state.timeLeft);
+
+      // 4層の風（実際の熱気球競技に近い 1.0〜3.0 m/s の風・高度で風向きが大きく変化）
+      const flip = (stageIndex % 2 === 1 || (isFree && Math.random() > 0.5)) ? -1 : 1;
+      const deg = (d) => (d * Math.PI) / 180;
+      const baseAnglesDeg = [
+        -45 * flip + (Math.random() * 10 - 5),
+        -15 * flip + (Math.random() * 8 - 4),
+        18 * flip  + (Math.random() * 8 - 4),
+        48 * flip  + (Math.random() * 10 - 5)
+      ];
+      const speeds = [
+        1.0 + Math.random() * 0.3, // 地上付近: 約 1.0〜1.3 m/s
+        1.4 + Math.random() * 0.4, // ひくい空: 約 1.4〜1.8 m/s
+        1.9 + Math.random() * 0.4, // まんなか: 約 1.9〜2.3 m/s
+        2.5 + Math.random() * 0.5  // たかい空: 約 2.5〜3.0 m/s
+      ];
+
+      state.windLayers = baseAnglesDeg.map((aDeg, i) => ({
+        angle: deg(aDeg),
+        speed: speeds[i]
+      }));
+
+      // プレイヤー初期位置（西側エリア）
+      const startX = -580;
+      const startZ = (Math.random() - 0.5) * 90;
+      state.balloon = {
+        x: startX,
+        z: startZ,
+        alt: 120,
+        vx: 0,
+        vz: 0,
+        vy: 0,
+        heat: 0,
+        fuel: 100,
+        burnerOn: false,
+        ventOn: false,
+        trail: [{ x: startX, z: startZ, alt: 120 }],
+        trailTimer: 0
+      };
+
+      // 風を乗り継いで確実に到達できるターゲット座標を逆算（1倍速で約10〜12分フライト）
+      const calcReachablePoint = (t0, t1, t2, t3) => {
+        let px = startX;
+        let pz = startZ;
+        [t0, t1, t2, t3].forEach((sec, idx) => {
+          const w = state.windLayers[idx];
+          px += Math.cos(w.angle) * w.speed * sec;
+          pz += Math.sin(w.angle) * w.speed * sec;
+        });
+        px = Math.max(-50, Math.min(WORLD_HALF_X - 150, px));
+        pz = Math.max(-WORLD_HALF_Z + 140, Math.min(WORLD_HALF_Z - 140, pz));
+        return { x: px, z: pz };
+      };
+
+      state.targets = [];
+
+      if (stageDef.mode === 'single') {
+        const pt = calcReachablePoint(160, 210, 210, 120);
+        addTargetToWorld({ x: pt.x, z: pt.z, label: 'ゴール', active: true });
+        btnDrop.disabled = false;
+        elDropLabel.textContent = 'マーカー投下！';
+        elHintBanner.textContent = '×1はリアル速度！右上で ×2〜×8 にいつでも加速できるよ';
+        elHareAltPointer.classList.add('hidden');
+      } else if (stageDef.mode === 'choice') {
+        // 低空ルート（ゴールA）と高空ルート（ゴールB：エリア内に収まりやすい配分）
+        const ptA = calcReachablePoint(300, 340, 60, 0);
+        const ptB = calcReachablePoint(50, 120, 320, 140);
+        addTargetToWorld({ x: ptA.x, z: ptA.z, label: 'ゴール A', active: true });
+        addTargetToWorld({ x: ptB.x, z: ptB.z, label: 'ゴール B', active: true });
+        btnDrop.disabled = false;
+        elDropLabel.textContent = 'マーカー投下！';
+        elHintBanner.textContent = 'ゴールは2つ！マップと風を見て狙いやすい方を選ぼう';
+        elHareAltPointer.classList.add('hidden');
+      } else if (stageDef.mode === 'hare') {
+        const hStartX = startX + 110;
+        const hStartZ = startZ;
+        state.hare = {
+          x: hStartX,
+          z: hStartZ,
+          alt: 150,
+          vx: 0,
+          vz: 0,
+          vy: 0,
+          landed: false,
+          landTime: 510, // 約8分30秒で着陸（×8なら約64秒）
+          plan: [
+            { until: 170, targetAlt: 325 },
+            { until: 360, targetAlt: 150 },
+            { until: 510, targetAlt: 25 }
+          ]
+        };
+        gfx.hareMesh.visible = true;
+        btnDrop.disabled = true;
+        elDropLabel.textContent = 'うさぎ着陸待ち…';
+        elHintBanner.textContent = '🐰 うさぎ気球と同じ高さをキープして追いかけよう！';
+        elHareAltPointer.classList.remove('hidden');
+      }
+
+      renderWindPanel();
+      setCameraMode('chase');
+      pointCameraToObjective();
+      sync3DObjects(0.016, 0.016);
+      updateHUD();
+      drawMiniMap();
+
+      state.paused = false;
+      resumeRow.classList.remove('hidden');
+      showToast(`🎈 ${stageDef.title} スタート！`, 'amber');
+    }
+
+    /**
+     * カメラをゴール（またはうさぎ気球）方向に向ける
+     */
+    function pointCameraToObjective() {
+      if (!state.balloon) return;
+      const b = state.balloon;
+      let tx = b.x + 200;
+      let tz = b.z;
+      if (state.targets.length > 0) {
+        const nearest = getNearestTarget(b.x, b.z);
+        tx = nearest.target.x;
+        tz = nearest.target.z;
+      } else if (state.hare) {
+        tx = state.hare.x;
+        tz = state.hare.z;
+      }
+      // ターゲット方向を正面に見るため、その反対側からカメラを配置
+      state.camYaw = Math.atan2(b.z - tz, b.x - tx);
+      state.camPitch = 0.28;
+    }
+
+    function setCameraMode(mode) {
+      state.camMode = mode;
+      const map = {
+        chase: btnCamChase,
+        basket: btnCamBasket,
+        down: btnCamDown
+      };
+      Object.entries(map).forEach(([key, btn]) => {
+        const active = key === mode;
+        btn.classList.toggle('active', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('text-slate-200', !active);
+      });
+
+      if (gfx.playerMesh) {
+        gfx.playerMesh.visible = (mode !== 'basket');
+      }
+      updateWindArrows();
+    }
+
+    /**
+     * 時間倍率（×1 / ×2 / ×4 / ×8）の切り替え
+     */
+    function setTimeScale(scale, notify = true) {
+      state.timeScale = scale;
+      speedBtns.forEach((btn) => {
+        if (!btn) return;
+        const isCurrent = Number(btn.dataset.speed) === scale;
+        btn.classList.toggle('active', isCurrent);
+        btn.classList.toggle('text-white', isCurrent);
+        btn.classList.toggle('text-slate-200', !isCurrent);
+      });
+      if (notify) {
+        const desc = scale === 1
+          ? '🐢 はやさ ×1（実際の気球と同じリアル速度）'
+          : `⏩ はやさ ×${scale} に切り替えました`;
+        showToast(desc, scale === 1 ? 'emerald' : 'sky');
+      }
+    }
+
+    /**
+     * 右サイドの「高さごとの風」パネルを描画
+     */
+    function renderWindPanel() {
+      elWindLayersList.innerHTML = '';
+      for (let i = 3; i >= 0; i--) {
+        const meta = LAYER_META[i];
+        const wind = state.windLayers[i];
+
+        const card = document.createElement('div');
+        card.id = `wind-layer-${i}`;
+        card.className = 'wind-layer-card flex-1 rounded-xl border border-slate-700/80 bg-slate-800/75 px-1.5 py-1 sm:px-2.5 sm:py-1.5 flex flex-col justify-center';
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-[9px] sm:text-[11px] font-extrabold truncate" style="color:${meta.color}">${meta.name}</span>
+            <span class="hidden sm:inline text-[9px] text-slate-400 font-num">${meta.badge}</span>
+          </div>
+          <div class="flex items-center justify-between mt-0.5 sm:mt-1">
+            <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-slate-900/90 border border-slate-600/80 flex items-center justify-center shrink-0">
+              <svg id="wind-arrow-${i}" class="w-5 h-5 sm:w-6 sm:h-6" style="color:${meta.color};" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="12" x2="19" y2="12"></line>
+                <polyline points="13 6 19 12 13 18"></polyline>
+              </svg>
+            </div>
+            <div class="text-right leading-tight">
+              <div class="font-num text-[11px] sm:text-sm font-extrabold text-white">${wind.speed.toFixed(1)}<span class="text-[9px] text-slate-400 ml-0.5">m/s</span></div>
+              <div class="text-[8px] sm:text-[9px] text-slate-400">${i === 3 ? 'ややはやい' : i === 0 ? 'そよ風' : 'おだやか'}</div>
+            </div>
+          </div>
+        `;
+        elWindLayersList.appendChild(card);
+      }
+      updateWindArrows();
+    }
+
+    /**
+     * 3Dカメラが見ている向き（画面の奥＝↑）に合わせて右パネルの風矢印を回転
+     */
+    function updateWindArrows() {
+      if (!state.windLayers.length) return;
+      // 画面の奥（上↑）がワールド座標のどの方角かを算出
+      // chase / basket は camYaw + π、真下ビュー(down)は北(-π/2)が画面の上
+      const lookAng = (state.camMode === 'down') ? (-Math.PI / 2) : (state.camYaw + Math.PI);
+      for (let i = 0; i < state.windLayers.length; i++) {
+        const arrowEl = document.getElementById(`wind-arrow-${i}`);
+        if (!arrowEl) continue;
+        // SVG矢印は0degで右向き(→)のため、相対角から90度引いて「正面＝↑(-90deg)」に揃える
+        const deg = ((state.windLayers[i].angle - lookAng - Math.PI / 2) * 180) / Math.PI;
+        arrowEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 9. 物理シミュレーション更新（サブステップで ×1〜×8 すべて完全高精度）
+    // --------------------------------------------------------------------------
+
+    function stepPhysics(stepDt, burnerPressed, ventPressed) {
+      state.elapsed += stepDt;
+      state.timeLeft = Math.max(0, state.timeLeft - stepDt);
+
+      const b = state.balloon;
+
+      // 改善済み熱慣性モデル：
+      // 気球らしいフワッとした遅れを保ちつつ、バーナーを離すと約8〜10秒で上昇が収まり、狙った風の層に止めやすい！
+      if (burnerPressed) {
+        b.heat = Math.min(1.15, b.heat + 0.30 * stepDt);
+        b.fuel = Math.max(0, b.fuel - 0.15 * stepDt);
+      } else if (ventPressed) {
+        b.heat = Math.max(-1.1, b.heat - 0.44 * stepDt);
+      } else {
+        b.heat += (-0.16 - b.heat) * 0.20 * stepDt;
+      }
+
+      const ay = b.heat * 1.45 - b.vy * 0.36;
+      b.vy += ay * stepDt;
+      b.vy = Math.max(-4.8, Math.min(4.8, b.vy));
+      b.alt += b.vy * stepDt;
+
+      if (b.alt <= 0) {
+        b.alt = 0;
+        if (b.vy < 0) b.vy = 0;
+      } else if (b.alt >= MAX_ALT) {
+        b.alt = MAX_ALT;
+        if (b.vy > 0) b.vy = 0;
+      }
+
+      // 高度ごとの風で水平移動
+      const wind = getWindAtAltitude(b.alt);
+      const groundFactor = b.alt <= 2 ? 0.1 : 1.0;
+      b.vx += (wind.vx * groundFactor - b.vx) * 0.35 * stepDt;
+      b.vz += (wind.vz * groundFactor - b.vz) * 0.35 * stepDt;
+      b.x += b.vx * stepDt;
+      b.z += b.vz * stepDt;
+
+      // 飛行ログ記録（シミュレーション時間3秒ごと）
+      b.trailTimer += stepDt;
+      if (b.trailTimer >= 3.0) {
+        b.trailTimer = 0;
+        b.trail.push({ x: b.x, z: b.z, alt: b.alt });
+        if (b.trail.length > 600) b.trail.shift();
+      }
+
+      // 競技3：うさぎ気球の更新
+      if (state.hare && !state.hare.landed) {
+        const h = state.hare;
+        let desiredAlt = 25;
+        for (const step of h.plan) {
+          if (state.elapsed <= step.until) {
+            desiredAlt = step.targetAlt;
+            break;
+          }
+        }
+        if (state.elapsed >= h.landTime - 60) desiredAlt = 0;
+
+        const hTargetVy = Math.max(-3.6, Math.min(3.6, (desiredAlt - h.alt) * 0.08));
+        h.vy += (hTargetVy - h.vy) * 0.45 * stepDt;
+        h.alt = Math.max(0, Math.min(MAX_ALT, h.alt + h.vy * stepDt));
+
+        const hw = getWindAtAltitude(h.alt);
+        h.vx += (hw.vx - h.vx) * 0.35 * stepDt;
+        h.vz += (hw.vz - h.vz) * 0.35 * stepDt;
+        h.x = Math.min(WORLD_HALF_X - 150, Math.max(-WORLD_HALF_X + 100, h.x + h.vx * stepDt));
+        h.z = Math.min(WORLD_HALF_Z - 140, Math.max(-WORLD_HALF_Z + 140, h.z + h.vz * stepDt));
+
+        if ((state.elapsed >= h.landTime && h.alt <= 12) || state.elapsed >= h.landTime + 45 || h.x >= WORLD_HALF_X - 155) {
+          h.landed = true;
+          h.alt = 0;
+          addTargetToWorld({ x: h.x, z: h.z, label: 'うさぎゴール', active: true });
+          btnDrop.disabled = false;
+          elDropLabel.textContent = 'マーカー投下！';
+          elHintBanner.textContent = '🐰 うさぎ着陸！×印の上で「ま下」にして投下しよう！';
+          showToast('🎯 うさぎ着陸！×印めがけて落とそう！', 'emerald');
+          sound.playHareLanded();
+        }
+      }
+
+      // 投下マーカーの落下（予測関数と同じ物理式）
+      if (state.marker && !state.marker.landed) {
+        const m = state.marker;
+        const mw = getWindAtAltitude(m.alt);
+        m.vx = mw.vx * 0.55;
+        m.vz = mw.vz * 0.55;
+        m.vy = Math.max(-11.5, m.vy - 9.8 * stepDt);
+
+        m.x += m.vx * stepDt;
+        m.z += m.vz * stepDt;
+        m.alt += m.vy * stepDt;
+
+        if (m.alt <= 0) {
+          m.alt = 0;
+          m.landed = true;
+          finalizeMarkerDrop();
+        }
+      }
+    }
+
+    function updatePhysics(dt) {
+      // マーカー落下中のみ見やすい速度（最大×1.8倍）へ自動スローダウンして達成感を演出
+      const effectiveScale = (state.marker && !state.marker.landed)
+        ? Math.min(state.timeScale, 1.8)
+        : state.timeScale;
+      const simDt = dt * effectiveScale;
+
+      // 雲や遠景気球はポーズ中もゆったり動かす
+      const envDt = state.paused ? dt : simDt;
+      gfx.clouds.forEach((c) => {
+        c.group.position.x += c.speed * envDt;
+        if (c.group.position.x > 1500) c.group.position.x = -1500;
+      });
+      const tNow = performance.now() * 0.001;
+      gfx.bgBalloons.forEach((bg) => {
+        bg.group.position.y = bg.baseY + Math.sin(tNow * 0.5 + bg.phase) * 7;
+      });
+
+      // ターゲットの目印ダイヤ回転
+      gfx.targetMeshes.forEach((tm) => {
+        if (tm.userData.diamond) {
+          tm.userData.diamond.rotation.y += 1.6 * dt;
+          tm.userData.diamond.position.y = 40 + Math.sin(tNow * 2.5) * 4;
+        }
+        if (tm.userData.beacon) {
+          tm.userData.beacon.visible = state.assistEnabled;
+        }
+      });
+
+      if (state.paused || !state.balloon) return;
+
+      const b = state.balloon;
+      const burnerPressed = (input.burnerBtn || input.keyUp) && b.fuel > 0 && !state.marker;
+      const ventPressed = (input.ventBtn || input.keyDown) && !state.marker;
+
+      b.burnerOn = burnerPressed;
+      b.ventOn = ventPressed;
+
+      sound.setBurner(burnerPressed);
+      sound.setVent(ventPressed);
+
+      btnBurner.classList.toggle('active', burnerPressed);
+      btnBurnerIcon.classList.toggle('flame-active', burnerPressed);
+      btnVent.classList.toggle('active', ventPressed);
+
+      // サブステップ積分（×8倍速でも常に最大 0.05s 刻みで高精度）
+      let remaining = simDt;
+      while (remaining > 0.0001) {
+        const step = Math.min(remaining, MAX_PHYSICS_STEP);
+        stepPhysics(step, burnerPressed, ventPressed);
+        remaining -= step;
+      }
+
+      // 着弾波紋アニメ（実時間 dt）
+      if (gfx.rippleActive) {
+        gfx.rippleScale += 7.5 * dt;
+        gfx.rippleOpacity -= 0.72 * dt;
+        gfx.rippleMesh.scale.setScalar(gfx.rippleScale);
+        gfx.rippleMesh.material.opacity = Math.max(0, gfx.rippleOpacity);
+        if (gfx.rippleOpacity <= 0) {
+          gfx.rippleActive = false;
+          gfx.rippleMesh.visible = false;
+        }
+      }
+
+      // 終了判定（時間切れ・エリア外）
+      if (!state.marker && !state.resultPending) {
+        const outOfBounds = Math.abs(b.x) > WORLD_HALF_X + 100 || Math.abs(b.z) > WORLD_HALF_Z + 100;
+        if (state.timeLeft <= 0 || outOfBounds) {
+          if (state.targets.length > 0) {
+            showToast(outOfBounds ? 'エリア外のため自動投下！' : 'タイムアップ！自動投下！', 'rose');
+            triggerMarkerDrop(true);
+          } else {
+            showToast('エリア外に出ました！リトライしよう', 'rose');
+            state.paused = true;
+            sound.setBurner(false);
+            sound.setVent(false);
+            openResultModal(999, 0);
+          }
+        }
+      }
+
+      // リザルト表示待ち（実時間 dt で見やすい余韻を確保）
+      if (state.resultPending) {
+        state.resultDelay -= dt;
+        if (state.resultDelay <= 0) {
+          state.resultPending = false;
+          state.paused = true;
+          sound.setBurner(false);
+          sound.setVent(false);
+          openResultModal(state.marker.distance, state.marker.score);
+        }
+      }
+
+      updateDynamicHint();
+      sync3DObjects(dt, simDt);
+      updateHUD();
+    }
+
+    function updateDynamicHint() {
+      if (state.marker || state.targets.length === 0) return;
+      const b = state.balloon;
+      const nearest = getNearestTarget(b.x, b.z);
+      if (!nearest) return;
+
+      if (nearest.dist < 50) {
+        elHintBanner.textContent = '🎯 ゴール真上！赤い「マーカー投下！」を押そう！';
+      } else if (nearest.dist < 170 && state.timeScale >= 4) {
+        elHintBanner.textContent = 'ゴール間近！右上の「×1」に戻すとじっくり狙えるよ！';
+      } else if (nearest.dist < 160 && b.alt > 160) {
+        elHintBanner.textContent = 'ゴール間近！高さを下げて「ま下」視点にすると狙いやすいよ！';
+      } else if (b.alt <= 5) {
+        elHintBanner.textContent = '🔥 地面スレスレ！バーナーを長押しして浮かぼう！';
+      }
+    }
+
+    function triggerMarkerDrop(isAuto = false) {
+      if (state.paused || state.marker || state.targets.length === 0 || !state.balloon) return;
+      sound.init();
+      sound.playDrop();
+
+      const b = state.balloon;
+      state.marker = {
+        x: b.x,
+        z: b.z,
+        alt: Math.max(4, b.alt),
+        vx: b.vx * 0.55,
+        vz: b.vz * 0.55,
+        vy: -2.0,
+        landed: false,
+        targetIdx: 0,
+        distance: 0,
+        score: 0
+      };
+
+      gfx.markerMesh.visible = true;
+      btnDrop.disabled = true;
+      elDropLabel.textContent = '落下中…';
+      if (!isAuto) {
+        elHintBanner.textContent = '🎯 マーカー投下！どこに着地するかな…？';
+      }
+    }
+
+    function finalizeMarkerDrop() {
+      const m = state.marker;
+      const nearest = getNearestTarget(m.x, m.z);
+      const dist = nearest ? nearest.dist : 999;
+      const score = calculateScore(dist);
+
+      m.distance = dist;
+      m.score = score;
+      m.targetIdx = nearest ? nearest.idx : 0;
+
+      // 着弾波紋エフェクト
+      gfx.rippleMesh.position.set(m.x, 0.9, m.z);
+      gfx.rippleScale = 1;
+      gfx.rippleOpacity = 0.95;
+      gfx.rippleActive = true;
+      gfx.rippleMesh.visible = true;
+
+      sound.playLand(score);
+
+      const toastMsg = dist <= 10
+        ? `🎯 すごい！ 中心から ${dist.toFixed(1)} m！ (+${score} pt)`
+        : `📍 着弾！ ゴールから ${dist.toFixed(1)} m (+${score} pt)`;
+      showToast(toastMsg, score >= 750 ? 'emerald' : 'amber');
+
+      // キャンペーン時は最高スコアを記録
+      if (state.mode === 'campaign') {
+        const prev = state.stageScores[state.currentStageIdx] || 0;
+        if (score > prev) {
+          state.stageScores[state.currentStageIdx] = score;
+        }
+        state.totalScore = state.stageScores.reduce((sum, v) => sum + (v || 0), 0);
+        elTotalScore.textContent = state.totalScore.toLocaleString();
+      } else {
+        state.totalScore += score;
+        elTotalScore.textContent = state.totalScore.toLocaleString();
+      }
+
+      state.resultPending = true;
+      state.resultDelay = 1.45;
+    }
+
+    function openResultModal(dist, score) {
+      const stageDef = state.activeStageDef;
+
+      let badge = '🎈 おつかれさま！';
+      if (score >= 950) badge = '🏆 ほぼド真ん中！伝説のフライト！';
+      else if (score >= 820) badge = '🌟 すばらしい！プロ級の風読み！';
+      else if (score >= 600) badge = '✨ ナイスフライト！';
+      else if (score >= 300) badge = '🍃 いい感じ！次はもっと近くへ！';
+
+      elResultRankBadge.textContent = badge;
+      elResultHeading.textContent = `${stageDef.badge}「${stageDef.title}」結果`;
+      elResultDist.textContent = dist >= 900 ? 'エリア外' : `${dist.toFixed(1)} m`;
+      elResultScore.innerHTML = `${score.toLocaleString()} <span class="text-sm text-amber-200/80">/ 1000</span>`;
+      elResultTrivia.textContent = stageDef.trivia;
+
+      const isFinalCampaignStage = (state.mode === 'campaign' && state.currentStageIdx === STAGES.length - 1);
+      if (isFinalCampaignStage) {
+        elFinalSummaryBox.classList.remove('hidden');
+        elFinalTotalScore.textContent = `${state.totalScore.toLocaleString()} / 3,000 pt`;
+        let rankTitle = '称号：見習いバルーニスト 🎈';
+        if (state.totalScore >= 2500) rankTitle = '称号：日本チャンピオン級・風の魔術師 🏆';
+        else if (state.totalScore >= 1900) rankTitle = '称号：ベテラン熱気球パイロット 🌟';
+        else if (state.totalScore >= 1200) rankTitle = '称号：そよ風ナビゲーター 🍃';
+        elFinalTitleRank.textContent = rankTitle;
+        btnNextStage.textContent = '🌤 フリー練習でさらに遊ぶ';
+      } else {
+        elFinalSummaryBox.classList.add('hidden');
+        btnNextStage.textContent = state.mode === 'free' ? '🌤 次の風で飛ぶ →' : '次の競技へ進む →';
+      }
+
+      resultModal.classList.remove('hidden');
+    }
+
+    // --------------------------------------------------------------------------
+    // 10. 3Dオブジェクト同期・カメラ追従・HUD・ミニマップ描画
+    // --------------------------------------------------------------------------
+
+    function sync3DObjects(dt = 0.016, simDt = 0.016) {
+      if (!gfx.ready || !state.balloon) return;
+
+      const b = state.balloon;
+      const visY = b.alt * ALT_VISUAL_SCALE;
+
+      // プレイヤー気球位置＋風によるやわらかな傾き
+      gfx.playerMesh.position.set(b.x, visY, b.z);
+      gfx.playerMesh.rotation.z = -b.vx * 0.014;
+      gfx.playerMesh.rotation.x = b.vz * 0.014;
+
+      // バーナー炎と球皮のオレンジ発光
+      gfx.playerFlame.visible = b.burnerOn;
+      if (b.burnerOn) {
+        const flicker = 0.85 + Math.random() * 0.35;
+        gfx.playerFlame.scale.set(1, flicker, 1);
+        gfx.playerFlameLight.intensity = 2.6 * flicker;
+        gfx.playerEnvMat.emissive.setHex(0xff6b00);
+        gfx.playerEnvMat.emissiveIntensity = 0.28 * flicker;
+      } else {
+        gfx.playerFlameLight.intensity = 0;
+        gfx.playerEnvMat.emissiveIntensity = 0;
+      }
+
+      // うさぎ気球
+      if (state.hare) {
+        gfx.hareMesh.visible = true;
+        gfx.hareMesh.position.set(state.hare.x, state.hare.alt * ALT_VISUAL_SCALE, state.hare.z);
+      }
+
+      // 投下マーカー
+      if (state.marker) {
+        gfx.markerMesh.visible = true;
+        gfx.markerMesh.position.set(
+          state.marker.x,
+          Math.max(1.2, state.marker.alt * ALT_VISUAL_SCALE),
+          state.marker.z
+        );
+      }
+
+      // 3Dガイド（進路矢印＆落下予想リング）
+      const showGuide = state.assistEnabled && !state.marker;
+      gfx.guideGroup.visible = showGuide;
+      if (showGuide) {
+        const wind = getWindAtAltitude(b.alt);
+        const len = Math.max(45, wind.speed * 34);
+        const ex = b.x + Math.cos(wind.angle) * len;
+        const ez = b.z + Math.sin(wind.angle) * len;
+
+        const posArr = gfx.guideArrowLine.geometry.attributes.position;
+        posArr.setXYZ(0, b.x, 1.0, b.z);
+        posArr.setXYZ(1, ex, 1.0, ez);
+        posArr.needsUpdate = true;
+
+        gfx.guideArrowHead.position.set(ex, 1.4, ez);
+        gfx.guideArrowHead.rotation.set(Math.PI / 2, 0, wind.angle - Math.PI / 2);
+
+        const pred = predictDropPoint(b);
+        gfx.dropRingMesh.position.set(pred.x, 0.85, pred.z);
+      }
+
+      // 空中の風の筋（現在高度の風向きにすーっと流れる）
+      const currWind = getWindAtAltitude(b.alt);
+      const wx = Math.cos(currWind.angle);
+      const wz = Math.sin(currWind.angle);
+      const streakLen = 8 + currWind.speed * 5.2;
+      const streakDt = state.paused ? dt : simDt;
+      for (const s of gfx.windStreaks) {
+        s.offset.dx += currWind.vx * 8.5 * streakDt;
+        s.offset.dz += currWind.vz * 8.5 * streakDt;
+        if (s.offset.dx > 130) s.offset.dx -= 260;
+        if (s.offset.dx < -130) s.offset.dx += 260;
+        if (s.offset.dz > 130) s.offset.dz -= 260;
+        if (s.offset.dz < -130) s.offset.dz += 260;
+
+        const sx = b.x + s.offset.dx;
+        const sy = Math.max(6, visY + 14 + s.offset.dy);
+        const sz = b.z + s.offset.dz;
+        const attr = s.line.geometry.attributes.position;
+        attr.setXYZ(0, sx, sy, sz);
+        attr.setXYZ(1, sx + wx * streakLen, sy, sz + wz * streakLen);
+        attr.needsUpdate = true;
+      }
+
+      // カメラ位置の更新（3視点切替）
+      const cam = gfx.camera;
+      if (state.camMode === 'chase') {
+        const focusY = visY + 16;
+        const horiz = Math.cos(state.camPitch) * state.camDist;
+        const camX = b.x + Math.cos(state.camYaw) * horiz;
+        const camZ = b.z + Math.sin(state.camYaw) * horiz;
+        const camY = Math.max(6, focusY + Math.sin(state.camPitch) * state.camDist);
+        cam.position.set(camX, camY, camZ);
+        cam.lookAt(b.x, visY + 12, b.z);
+      } else if (state.camMode === 'basket') {
+        // カゴ目線（バスケットの中から360度周囲を見渡す）
+        const eyeY = visY + 3.4;
+        cam.position.set(b.x, eyeY, b.z);
+        const lookDist = 120;
+        const lookX = b.x - Math.cos(state.camYaw) * Math.cos(state.camPitch) * lookDist;
+        const lookZ = b.z - Math.sin(state.camYaw) * Math.cos(state.camPitch) * lookDist;
+        const lookY = eyeY - Math.sin(state.camPitch) * lookDist;
+        cam.lookAt(lookX, lookY, lookZ);
+      } else if (state.camMode === 'down') {
+        // ま下ビュー（ゴール直上で×印のド真ん中を狙う）
+        const camY = Math.max(42, visY + 5);
+        cam.position.set(b.x + 0.01, camY, b.z + 18);
+        cam.lookAt(b.x, 0, b.z);
+      }
+    }
+
+    function updateHUD() {
+      if (!state.balloon) return;
+      const b = state.balloon;
+
+      elHudAlt.textContent = Math.round(b.alt);
+      const vs = b.vy;
+      elHudVSpeed.textContent = `${vs >= 0 ? '+' : ''}${vs.toFixed(1)} m/s`;
+      elHudVSpeed.className = `font-num text-xs sm:text-sm font-bold ${
+        vs > 0.5 ? 'text-amber-300' : vs < -0.5 ? 'text-sky-300' : 'text-emerald-300'
+      }`;
+
+      const nearest = getNearestTarget(b.x, b.z);
+      elHudDist.textContent = nearest ? `${Math.round(nearest.dist)} m` : 'うさぎ追跡';
+
+      const heatPct = Math.max(4, Math.min(100, ((b.heat + 1.1) / 2.25) * 100));
+      elHudHeatBar.style.width = `${heatPct}%`;
+      elHudFuel.textContent = `${Math.ceil(b.fuel)}%`;
+
+      elTimer.textContent = formatTime(state.timeLeft);
+      elTimer.className = `font-num text-sm sm:text-lg font-extrabold leading-tight ${
+        state.timeLeft <= 120 ? 'text-rose-300' : 'text-sky-200'
+      }`;
+
+      // 右側ゲージの高度ポインター更新
+      const altPct = Math.max(2, Math.min(98, (b.alt / MAX_ALT) * 100));
+      elPlayerAltPointer.style.bottom = `${altPct}%`;
+
+      if (state.hare) {
+        const harePct = Math.max(2, Math.min(98, (state.hare.alt / MAX_ALT) * 100));
+        elHareAltPointer.style.bottom = `${harePct}%`;
+      }
+
+      // 現在高度の風カードをハイライト
+      const currLayer = getLayerIndex(b.alt);
+      for (let i = 0; i < 4; i++) {
+        const card = document.getElementById(`wind-layer-${i}`);
+        if (card) card.classList.toggle('current-layer', i === currLayer);
+      }
+    }
+
+    /**
+     * 左下のミニレーダーマップ描画
+     */
+    function drawMiniMap() {
+      if (!state.balloon) return;
+      const w = miniMapCanvas.width;
+      const h = miniMapCanvas.height;
+      if (w === 0 || h === 0) return;
+
+      const ctx = miniCtx;
+      ctx.clearRect(0, 0, w, h);
+
+      // 背景草原
+      ctx.fillStyle = '#1e3a2f';
+      ctx.fillRect(0, 0, w, h);
+
+      // グリッド線
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+      ctx.lineWidth = 1;
+      for (let gx = 1; gx < 4; gx++) {
+        ctx.beginPath();
+        ctx.moveTo((w * gx) / 4, 0);
+        ctx.lineTo((w * gx) / 4, h);
+        ctx.stroke();
+      }
+      for (let gy = 1; gy < 4; gy++) {
+        ctx.beginPath();
+        ctx.moveTo(0, (h * gy) / 4);
+        ctx.lineTo(w, (h * gy) / 4);
+        ctx.stroke();
+      }
+
+      const toMapX = (wx) => ((wx + WORLD_HALF_X) / (WORLD_HALF_X * 2)) * (w - 14) + 7;
+      const toMapY = (wz) => ((wz + WORLD_HALF_Z) / (WORLD_HALF_Z * 2)) * (h - 14) + 7;
+
+      // 飛行軌跡
+      const b = state.balloon;
+      if (b.trail.length > 1) {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+        ctx.lineWidth = Math.max(1.5, w * 0.012);
+        ctx.beginPath();
+        b.trail.forEach((pt, idx) => {
+          const mx = toMapX(pt.x);
+          const my = toMapY(pt.z);
+          if (idx === 0) ctx.moveTo(mx, my);
+          else ctx.lineTo(mx, my);
+        });
+        ctx.lineTo(toMapX(b.x), toMapY(b.z));
+        ctx.stroke();
+      }
+
+      // ターゲット（赤い×印）
+      state.targets.forEach((t) => {
+        const tx = toMapX(t.x);
+        const ty = toMapY(t.z);
+        const s = Math.max(4, w * 0.032);
+        ctx.strokeStyle = '#fb7185';
+        ctx.lineWidth = Math.max(2, w * 0.016);
+        ctx.beginPath();
+        ctx.moveTo(tx - s, ty - s);
+        ctx.lineTo(tx + s, ty + s);
+        ctx.moveTo(tx + s, ty - s);
+        ctx.lineTo(tx - s, ty + s);
+        ctx.stroke();
+      });
+
+      // うさぎ気球
+      if (state.hare && !state.hare.landed) {
+        const hx = toMapX(state.hare.x);
+        const hy = toMapY(state.hare.z);
+        ctx.fillStyle = '#f9a8d4';
+        ctx.beginPath();
+        ctx.arc(hx, hy, Math.max(3.5, w * 0.025), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 自分の気球位置＋現在のカメラ視界方向（扇形）
+      const bx = toMapX(b.x);
+      const by = toMapY(b.z);
+      const lookAng = state.camYaw + Math.PI; // カメラが見ている方向
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.arc(bx, by, Math.max(18, w * 0.14), lookAng - 0.45, lookAng + 0.45);
+      ctx.closePath();
+      ctx.fill();
+
+      // 現在高度の風向きベクトル（短い黄色の線）
+      const cw = getWindAtAltitude(b.alt);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = Math.max(1.5, w * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + Math.cos(cw.angle) * (w * 0.09), by + Math.sin(cw.angle) * (w * 0.09));
+      ctx.stroke();
+
+      // プレイヤー点
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.5, w * 0.01);
+      ctx.beginPath();
+      ctx.arc(bx, by, Math.max(4, w * 0.028), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // --------------------------------------------------------------------------
+    // 11. イベントリスナー設定（マウス・タッチ・キーボード完全対応）
+    // --------------------------------------------------------------------------
+    function setupEventListeners() {
+      // ホールド系ボタン（バーナー・さがる）の共通バインド
+      const bindHoldButton = (el, prop) => {
+        const onStart = (e) => {
+          e.preventDefault();
+          sound.init();
+          input[prop] = true;
+        };
+        const onEnd = (e) => {
+          if (e) e.preventDefault();
+          input[prop] = false;
+        };
+        el.addEventListener('pointerdown', onStart);
+        el.addEventListener('pointerup', onEnd);
+        el.addEventListener('pointerleave', onEnd);
+        el.addEventListener('pointercancel', onEnd);
+        el.addEventListener('contextmenu', (e) => e.preventDefault());
+      };
+
+      bindHoldButton(btnBurner, 'burnerBtn');
+      bindHoldButton(btnVent, 'ventBtn');
+
+      // フォーカス喪失時などにボタン押しっぱなしを防止
+      window.addEventListener('blur', () => {
+        input.burnerBtn = false;
+        input.ventBtn = false;
+        input.keyUp = false;
+        input.keyDown = false;
+        input.dragging = false;
+        sound.setBurner(false);
+        sound.setVent(false);
+      });
+
+      // マーカー投下ボタン
+      btnDrop.addEventListener('click', () => triggerMarkerDrop(false));
+
+      // 3Dキャンバスでのドラッグ視点回転＆ホイールズーム
+      const threeEl = gfx.renderer.domElement;
+      threeEl.addEventListener('pointerdown', (e) => {
+        sound.init();
+        input.dragging = true;
+        input.lastPtrX = e.clientX;
+        input.lastPtrY = e.clientY;
+        if (threeEl.setPointerCapture) {
+          try { threeEl.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      });
+
+      threeEl.addEventListener('pointermove', (e) => {
+        if (!input.dragging) return;
+        const dx = e.clientX - input.lastPtrX;
+        const dy = e.clientY - input.lastPtrY;
+        input.lastPtrX = e.clientX;
+        input.lastPtrY = e.clientY;
+
+        state.camYaw += dx * 0.0065;
+        state.camPitch = Math.max(-0.25, Math.min(1.15, state.camPitch + dy * 0.005));
+      });
+
+      const stopDrag = () => { input.dragging = false; };
+      threeEl.addEventListener('pointerup', stopDrag);
+      threeEl.addEventListener('pointercancel', stopDrag);
+
+      threeEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        state.camDist = Math.max(42, Math.min(180, state.camDist + e.deltaY * 0.08));
+      }, { passive: false });
+
+      // カメラ視点切替
+      btnCamChase.addEventListener('click', () => setCameraMode('chase'));
+      btnCamBasket.addEventListener('click', () => setCameraMode('basket'));
+      btnCamDown.addEventListener('click', () => setCameraMode('down'));
+      btnResetCam.addEventListener('click', () => {
+        pointCameraToObjective();
+        showToast('🧭 カメラをゴール方向へ合わせたよ！', 'sky');
+      });
+
+      // 時間加速（×1 / ×2 / ×4 / ×8）ボタン
+      speedBtns.forEach((btn) => {
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+          setTimeScale(Number(btn.dataset.speed), true);
+        });
+      });
+
+      // ガイド・音・ヘルプボタン
+      btnAssist.addEventListener('click', () => {
+        state.assistEnabled = !state.assistEnabled;
+        btnAssist.textContent = state.assistEnabled ? '🧭 ガイドON' : '🧭 ガイドOFF';
+        btnAssist.className = state.assistEnabled
+          ? 'rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 px-2 py-1.5 sm:px-2.5 text-[10px] sm:text-xs font-extrabold transition'
+          : 'rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-white/15 text-slate-300 px-2 py-1.5 sm:px-2.5 text-[10px] sm:text-xs font-extrabold transition';
+        showToast(state.assistEnabled ? '🧭 3DガイドをONにしました' : '🧭 ガイドOFF（本格モード！）', 'sky');
+      });
+
+      btnSound.addEventListener('click', () => {
+        sound.init();
+        sound.setEnabled(!sound.enabled);
+        btnSound.textContent = sound.enabled ? '🔊' : '🔇';
+      });
+
+      btnHelp.addEventListener('click', () => {
+        state.paused = true;
+        sound.setBurner(false);
+        sound.setVent(false);
+        introModal.classList.remove('hidden');
+      });
+
+      // イントロモーダルのボタン
+      btnStartCampaign.addEventListener('click', () => {
+        sound.init();
+        introModal.classList.add('hidden');
+        resultModal.classList.add('hidden');
+        state.mode = 'campaign';
+        state.currentStageIdx = 0;
+        state.stageScores = [null, null, null];
+        state.totalScore = 0;
+        setupStage(0, false);
+      });
+
+      btnStartFree.addEventListener('click', () => {
+        sound.init();
+        introModal.classList.add('hidden');
+        resultModal.classList.add('hidden');
+        state.mode = 'free';
+        state.totalScore = 0;
+        setupStage(0, true);
+      });
+
+      btnResumeGame.addEventListener('click', () => {
+        introModal.classList.add('hidden');
+        if (state.hasStarted && !state.resultPending) {
+          state.paused = false;
+        }
+      });
+
+      // リザルトモーダルのボタン
+      btnNextStage.addEventListener('click', () => {
+        sound.init();
+        resultModal.classList.add('hidden');
+        if (state.mode === 'free') {
+          setupStage(0, true);
+        } else if (state.currentStageIdx < STAGES.length - 1) {
+          state.currentStageIdx++;
+          setupStage(state.currentStageIdx, false);
+        } else {
+          state.mode = 'free';
+          setupStage(0, true);
+        }
+      });
+
+      btnRetryStage.addEventListener('click', () => {
+        sound.init();
+        resultModal.classList.add('hidden');
+        setupStage(state.currentStageIdx, state.mode === 'free');
+      });
+
+      // キーボード操作
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'Space', ' '].includes(e.key)) e.preventDefault();
+        sound.init();
+        if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.code === 'Space') input.keyUp = true;
+        if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') input.keyDown = true;
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') state.camYaw -= 0.12;
+        if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') state.camYaw += 0.12;
+        if (e.key === '1') setTimeScale(1, true);
+        if (e.key === '2') setTimeScale(2, true);
+        if (e.key === '3') setTimeScale(4, true);
+        if (e.key === '4' || e.key === '8') setTimeScale(8, true);
+        if (e.key === 'v' || e.key === 'V') {
+          const order = ['chase', 'basket', 'down'];
+          const next = order[(order.indexOf(state.camMode) + 1) % order.length];
+          setCameraMode(next);
+        }
+        if (e.key === 'Enter' && !state.paused) {
+          triggerMarkerDrop(false);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.code === 'Space') input.keyUp = false;
+        if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') input.keyDown = false;
+      });
+
+      // 画面リサイズ追従
+      window.addEventListener('resize', handleResize);
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => handleResize());
+        ro.observe(threeContainer);
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 12. メインアニメーションループ＆起動処理
+    // --------------------------------------------------------------------------
+    let lastTime = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (!lastTime) lastTime = now;
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      updatePhysics(dt);
+
+      if (gfx.ready) {
+        gfx.renderer.render(gfx.scene, gfx.camera);
+        drawMiniMap();
+        updateWindArrows();
+      }
+    }
+
+    window.addEventListener('load', () => {
+      try {
+        initThreeScene();
+        setupEventListeners();
+        handleResize();
+
+        // タイトル画面の背後にも爽やかな3D気球と風景を映しておく
+        state.windLayers = [
+          { angle: -0.6, speed: 1.2 },
+          { angle: -0.2, speed: 1.6 },
+          { angle: 0.3, speed: 2.1 },
+          { angle: 0.75, speed: 2.7 }
+        ];
+        state.balloon = {
+          x: -580, z: 0, alt: 130,
+          vx: 0, vz: 0, vy: 0, heat: 0, fuel: 100,
+          burnerOn: false, ventOn: false,
+          trail: [{ x: -580, z: 0, alt: 130 }], trailTimer: 0
+        };
+        renderWindPanel();
+        pointCameraToObjective();
+        updateWindArrows();
+        sync3DObjects(0.016, 0.016);
+        updateHUD();
+        drawMiniMap();
+
+        requestAnimationFrame(animate);
+      } catch (err) {
+        console.error(err);
+        document.getElementById('errorModalMsg').textContent =
+          err && err.message ? err.message : 'お使いの環境では3D描画を開始できませんでした。';
+        document.getElementById('errorModal').classList.remove('hidden');
+      }
+    });
+  </script>
+</body>
+</html>
